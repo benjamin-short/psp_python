@@ -10,20 +10,23 @@ from .config import CONFIG
 from .config import enc_flt
 
 import numpy as np
+from numpy.lib.stride_tricks import sliding_window_view
 
 import os
 import pyspedas as pys
 
 import astropy.units as u
 import pandas as pd
+import csv
 
 import sunpy.map
 from sunpy.net import Fido, attrs as a
 from sunpy.time import parse_time
 
+from datetime import datetime, timedelta
+
 import parkersolarwind as psw
 from multiprocessing import Pool
-from datetime import datetime
 
 from scipy.optimize import minimize
 from sklearn.metrics import r2_score
@@ -31,7 +34,9 @@ import sys
 
 import _pickle as cpkl
 
+
 from astropy.coordinates import SkyCoord
+
 
 def find_every_i_days(dates, reference_index,day_num=3):
     reference_date = dates[reference_index]
@@ -80,6 +85,7 @@ def earth_obs_coord_meta(obstime):
     Return metadata for an Earth obeserver coordinate.
     """
     return _observer_coord_meta(sunpy.coordinates.get_earth(obstime))
+
 
 def fix_hmi_meta(header):
 
@@ -382,27 +388,30 @@ def set_axes_equal(ax):
     ax.set_ylim3d([y_middle - plot_radius, y_middle + plot_radius])
     ax.set_zlim3d([z_middle - plot_radius, z_middle + plot_radius])
 
-def sliding_median(array, window_size):
+def rolling_median(array, window_size):
+    """
+    Fixed and improved rolling median with proper centering.
+    """
+    if window_size < 1 or not isinstance(window_size, int):
+        raise ValueError("window_size must be a positive integer")
     
-    # Calculate padding amounts
-    pad_left = window_size // 2
-    pad_right = window_size - pad_left - 1  # Ensures total padding equals window_size - 1
-
-    # Pad the array asymmetrically if window_size is even
+    array = np.asarray(array, dtype=float)
+    
+    # Proper symmetric padding
+    pad_left = (window_size - 1) // 2
+    pad_right = window_size - 1 - pad_left
+    
     padded_array = np.pad(array, (pad_left, pad_right), mode='edge')
-
-    # Create a 2D array of sliding windows
-    rolling_window = np.lib.stride_tricks.sliding_window_view(padded_array, window_shape=window_size)
-
-    # Compute the median along the window axis
+    
+    # Sliding windows
+    rolling_window = sliding_window_view(padded_array, window_shape=window_size)
+    
     medians = np.nanmedian(rolling_window, axis=1)
     
-    # Determine if the number of NaNs exceeds half the window size
+    # NaN handling - more reasonable threshold (50%)
     num_nans = np.sum(np.isnan(rolling_window), axis=1)
-    # too_many_nans = num_nans > 3*window_size / 4
-    too_many_nans = num_nans > 1*window_size / 4
+    too_many_nans = num_nans > window_size / 2          # > 50% NaNs → invalid
     
-    # Set medians to np.nan where there are too many NaNs
     medians[too_many_nans] = np.nan
     
     return medians
@@ -435,8 +444,127 @@ def sliding_average(data, window_size, overlap_percentage):
         window = data[start:start + window_size]
         averages.append(np.nanmean(window))
         indices.append(start)
+        
+    averages = np.array(averages)
+    indices = np.array(indices)
     
     return averages, indices
+
+
+def rolling_median_time(array, time, window_time, unit='s'):
+    """
+    Compute rolling median using a fixed time window instead of fixed data points.
+    
+    Parameters:
+    - array: numpy array of data values (can contain NaNs)
+    - time: numpy array of timestamps (same length as array), must be sorted and monotonic
+    - window_time: desired window length in time units (e.g., 300 for 5 minutes)
+    - time_unit: 's' (seconds), 'm' (minutes), 'h' (hours), or 'd' (days)
+    
+    Returns:
+    - medians: numpy array of rolling medians (same length as input)
+    """
+    if len(array) != len(time):
+        raise ValueError("array and time must have the same length")
+    
+    # Convert window_time to seconds
+    unit_factors = {'s': 1, 'm': 60, 'h': 3600, 'd': 86400}
+    if unit not in unit_factors:
+        raise ValueError("time_unit must be 's', 'm', 'h', or 'd'")
+    window_sec = window_time * unit_factors[unit]
+    
+    # Calculate dynamic window sizes for each point (centered)
+    medians = np.full_like(array, np.nan, dtype=float)
+    
+    for i in range(len(array)):
+        # Find indices within [t_i - window/2, t_i + window/2]
+        t_center = time[i]
+        t_left = t_center - window_sec / 2
+        t_right = t_center + window_sec / 2
+        
+        # Get indices in the time window (inclusive)
+        mask = (time >= t_left) & (time <= t_right)
+        window_data = array[mask]
+        
+        if len(window_data) == 0:
+            continue
+            
+        # Compute median
+        med = np.nanmedian(window_data)
+        
+        # Check NaN fraction
+        num_nans = np.sum(np.isnan(window_data))
+        if num_nans > len(window_data) / 4:   # > 25% NaNs
+            medians[i] = np.nan
+        else:
+            medians[i] = med
+    
+    return medians
+
+
+def sliding_average_time(data, time, window_time, overlap_percentage=0.5, unit='s'):
+    """
+    Compute sliding average using a fixed time window.
+    Now also returns window start and end times.
+    """
+    if len(data) != len(time):
+        raise ValueError("data and time must have the same length")
+    if not 0 <= overlap_percentage < 1:
+        raise ValueError("overlap_percentage must be between 0 and 1")
+    
+    # Convert window_time to seconds
+    unit_factors = {'s': 1, 'm': 60, 'h': 3600, 'd': 86400}
+    window_sec = window_time * unit_factors[unit]
+    
+    step_sec = window_sec * (1 - overlap_percentage)
+    
+    averages = []
+    center_indices = []
+    window_centers = []
+    window_starts = []   # New
+    window_ends = []     # New
+    
+    start_idx = 0
+    n = len(time)
+    
+    while start_idx < n:
+        t_start = time[start_idx]
+        t_end = t_start + window_sec
+        
+        # Find end index (right edge)
+        end_idx = np.searchsorted(time, t_end, side='right')
+        
+        if end_idx - start_idx < 1:   # Not enough points
+            start_idx += 1
+            continue
+            
+        window_data = data[start_idx:end_idx]
+        avg = np.nanmean(window_data)
+        
+        # Center (approximate)
+        center_idx = (start_idx + end_idx - 1) // 2
+        t_center = time[center_idx]
+        
+        averages.append(avg)
+        center_indices.append(center_idx)
+        window_centers.append(t_center)
+        window_starts.append(t_start)           # Left edge
+        window_ends.append(t_end)               # Right edge  (theoretical)
+        
+        # Move to next window
+        next_t = t_start + step_sec
+        start_idx = np.searchsorted(time, next_t, side='left')
+        
+        if start_idx >= n:
+            break
+    
+    return {
+        'averages': np.array(averages),
+        'center_indices': np.array(center_indices),
+        'window_centers': np.array(window_centers),
+        'window_starts': np.array(window_starts),   # ← New
+        'window_ends': np.array(window_ends)        # ← New
+    }
 
 
 def sort_list(list1, list2):
@@ -701,7 +829,8 @@ def read_in_footpoints(t0='2020-01-29',tf=None,enc=None,save=True):
         tf = pys.time_string(pys.time_float(t0)+86400)
 
     if enc != None:    
-        tplot_savename = 'Enc_'+str(enc)+'_footpoint_coords.cdf'
+        # tplot_savename = 'Enc_'+str(enc)+'_footpoint_coords.cdf'
+        tplot_savename = 'Enc_'+str(enc)+'_footpoint_coords_gong_rss_2_5.cdf'
         qregion_savename = 'enc_'+str(enc)+'_regions_raw.csv'
     else:
         tplot_savename = t0+'_'+tf+'_footpoint_coords.cdf'
@@ -955,3 +1084,63 @@ def find_distance_to_nearest_lane(modified_map, sol_filtered_coords, q_filtered_
     q_distances_mm = q_distances * deg_to_mm
     
     return sol_distances_mm, q_distances_mm
+
+def calc_elsasser_variables(v, B, signB):
+    """
+    Calculate the Elsässer variables z⁺ and z⁻ for magnetohydrodynamics (MHD).
+
+    The Elsässer variables are defined as:
+        z⁺ = v + v_A
+        z⁻ = v - v_A
+    where the Alfvén velocity is
+        v_A = B / sqrt(μ₀ ρ)
+
+    This definition uses SI units. For cgs/Gaussian units (common in astrophysics),
+    the Alfvén speed is B / sqrt(4π ρ); you can achieve this by setting mu0 = 4 * np.pi
+    (or normalize your inputs accordingly).
+
+    Parameters
+    ----------
+    v : array-like
+        Flow velocity vector(s). Shape (..., 3) for 3D vectors (or any leading dimensions).
+    B : array-like
+        Magnetic field vector(s) in Alfven units. Must have the same shape as `v`.
+    signB : array-like
+        sign of the global magnetic field.
+    mu0 : float, optional
+        Magnetic permeability of free space (SI units). Default is 4π × 10^{-7} H/m.
+        Set to 1 (or 4π) for normalized/code units.
+
+    Returns
+    -------
+    z_plus : ndarray
+        z⁺ Elsässer variable (same shape as `v`).
+    z_minus : ndarray
+        z⁻ Elsässer variable (same shape as `v`).
+
+    Examples
+    --------
+    >>> import numpy as np
+    >>> v = np.array([100.0, 0.0, 0.0])   # velocity (e.g., km/s)
+    >>> B = np.array([10.0, 0.0, 0.0])    # magnetic field (e.g., nT)
+    >>> rho = 1e-21                        # mass density (kg/m³)
+    >>> z_plus, z_minus = calculate_elsasser_variables(v, B, rho)
+    >>> print(z_plus.shape)
+    (3,)
+    """
+    # Convert inputs to numpy arrays (ensures float dtype for calculations)
+    v = np.asarray(v, dtype=float)
+    B = np.asarray(B, dtype=float)
+    # rho = np.asarray(rho, dtype=float)
+
+    # Validate shapes
+    if v.shape != B.shape:
+        raise ValueError("v and B must have identical shapes")
+    if v.ndim == 0 or v.shape[-1] != 3:
+        raise ValueError("v and B must be vectors with a trailing dimension of size 3")
+
+
+    z_plus = v + signB*B
+    z_minus = v - signB*B
+
+    return z_plus, z_minus

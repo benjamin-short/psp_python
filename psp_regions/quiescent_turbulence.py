@@ -7,55 +7,24 @@ Created on Thu May 22 12:48:32 2025
 """
 
 import os
-import pyspedas.psp as psp
+import pyspedas.projects.psp as psp
 import pyspedas as pys
 import matplotlib.pyplot as plt
 import numpy as np
 import astropy.units as u
 import astropy.constants as const
 
-from scipy.interpolate import interp1d
-import pytplot as pyt
-from matplotlib.ticker import (MultipleLocator, AutoMinorLocator)
-from datetime import date
-from matplotlib import ticker
-from statistics import median
-from mpl_toolkits.axes_grid1 import make_axes_locatable
-import gc
-import math
-import random
-import cartopy.crs as ccrs
-import pyspedas.stereo as ste
-from matplotlib import gridspec
-import time
-import pickle as pkl
-from streamtracer import StreamTracer, VectorGrid
-
-from findpeaks import findpeaks
-from scipy.interpolate import UnivariateSpline
-from scipy.optimize import curve_fit
 
 from .config import CONFIG
 from .config import enc_flt
 from .config import per_flt
-from .config import per_dist_lst
 
-from numpy.linalg import inv
-
-import matplotlib.patches as mpatch
-
-import re
 import pandas as pd
-
-import glob
-
-import matplotlib as mpl
-
-from lmfit.models import SkewedGaussianModel
 
 import psp_regions.utils as utils
 
 from scipy.stats import chisquare
+from pathlib import Path
 
 fields_id = os.environ['PSP_FIELDS_ID']
 fields_pass = os.environ['PSP_FIELDS_PW']
@@ -63,8 +32,8 @@ fields_pass = os.environ['PSP_FIELDS_PW']
 # sweap_id = os.environ['PSP_SWEAP_ID']
 # sweap_pass = os.environ['PSP_SWEAP_PW']
 
-sweap_id = os.environ['PSP_SWEAP_ID_berk']
-sweap_pass = os.environ['PSP_SWEAP_PW_berk']
+sweap_id = os.environ['PSP_SWEAP_ID_BERK']
+sweap_pass = os.environ['PSP_SWEAP_PW_BERK']
 
 jsoc_email = os.environ['JSOC_EMAIL']
 
@@ -109,13 +78,13 @@ def delb_b(enc='all',enc_radius=65,save=False):
     
     #----------------------Organizing CSVs for in Data-------------------------#
     
-    csv_path = '/Users/besh2109/Desktop/Quiescent Region Connectivity/psp_regions/region_data/'
+    csv_path = str(Path('~/Desktop/Quiescent Region Connectivity/psp_regions/region_data/').expanduser())
     
     #--------------------------Start importing PSP Data-----------------------------#
     
     hpos_path = CONFIG['local_data_dir']+'/fields/l1/ephem_eclipj2000/full_mission/'
-    pyt.cdf_to_tplot(hpos_path+'spp_fld_l1_ephem_eclipj2000_20180812_090000_20300101_090000_v43.cdf')
-    hpos = pyt.get_data('position')
+    pys.cdf_to_tplot(hpos_path+'spp_fld_l1_ephem_eclipj2000_20180812_090000_20300101_090000_v43.cdf')
+    hpos = pys.get_data('position')
     
     hpos_time_arr = hpos[0]
     hpos_data_arr = hpos[1]
@@ -185,14 +154,14 @@ def delb_b(enc='all',enc_radius=65,save=False):
         
         psp.spi(trange=[t0,tf],level='L3',datatype='spi_sf00',username=sweap_id,password=sweap_pass,last_version=True)
         
-        pos_data = pyt.get_data('psp_spi_SUN_DIST')
+        pos_data = pys.get_data('psp_spi_SUN_DIST')
         pos_time = pos_data[0]
         pos_rs = pos_data[1]/Rs
         
         psp.fields(trange=[t0,tf],level='l2',datatype='mag_RTN_4_Sa_per_Cyc',last_version=True,username=fields_id,password=fields_pass)
         # psp.fields(trange=[t0,tf],level='l2',datatype='mag_RTN',last_version=True,username=fields_id,password=fields_pass)
-        mag_data = pyt.get_data('psp_fld_l2_mag_RTN_4_Sa_per_Cyc')
-        # mag_data = pyt.get_data('psp_fld_l2_mag_RTN')
+        mag_data = pys.get_data('psp_fld_l2_mag_RTN_4_Sa_per_Cyc')
+        # mag_data = pys.get_data('psp_fld_l2_mag_RTN')
         
         mag_time_arr = mag_data[0]
         mag_data_arr = mag_data[1]
@@ -487,13 +456,14 @@ def norm_cross_heli(enc='all',trange=None,rlim=35,tau=30,overlap=0.5,tau_unit='m
         print("Encounter ",i)
         print(t0,tf)
         
-        psp.spi(trange=[t0,tf],level='L3',datatype='spi_sf00',username=sweap_id,password=sweap_pass,last_version=True,time_clip=True)
+        # psp.spi(trange=[t0,tf],level='L3',datatype='spi_sf00',username=sweap_id,password=sweap_pass,last_version=True,time_clip=True)
+        psp.spi(trange=[t0,tf],level='L3',datatype='spi_sf00_l3_mom',last_version=True,time_clip=True)
 
-        span_dens_data = pyt.get_data('psp_spi_DENS')
+        span_dens_data = pys.get_data('psp_spi_DENS')
         dens_time = span_dens_data[0]
         density = span_dens_data[1] #number density in 1/cm^3
         
-        pos_data = pyt.get_data('psp_spi_SUN_DIST')
+        pos_data = pys.get_data('psp_spi_SUN_DIST')
         pos_time = pos_data[0]
         position = pos_data[1]
         
@@ -516,7 +486,7 @@ def norm_cross_heli(enc='all',trange=None,rlim=35,tau=30,overlap=0.5,tau_unit='m
         time_lim_max = np.max(dens_time)
         time_lim_min = np.min(dens_time)
         
-        vel_data_spi = pyt.get_data('psp_spi_VEL_RTN_SUN')
+        vel_data_spi = pys.get_data('psp_spi_VEL_RTN_SUN')
         vel_time = vel_data_spi[0]
         vel_data = vel_data_spi[1]
 
@@ -562,7 +532,7 @@ def norm_cross_heli(enc='all',trange=None,rlim=35,tau=30,overlap=0.5,tau_unit='m
         
         
         psp.fields(trange=[t0,tf],datatype='mag_RTN_4_Sa_per_Cyc',level='l2',username=fields_id,password=fields_pass,last_version=True,time_clip=True)
-        mag_data = pyt.get_data('psp_fld_l2_mag_RTN_4_Sa_per_Cyc')
+        mag_data = pys.get_data('psp_fld_l2_mag_RTN_4_Sa_per_Cyc')
         mag_time_arr = mag_data[0]
         mag_data_arr = mag_data[1]
         
@@ -659,7 +629,7 @@ def norm_cross_heli(enc='all',trange=None,rlim=35,tau=30,overlap=0.5,tau_unit='m
         
         rho_vb = vdotb_raw/(V_fluc_norm*B_fluc_norm) #chen shi's 2022 measure of alfvenicity, or rho = u*v/|u||v|, again continuous so we should only use this line for diagnostics
 
-        # pyt.del_data()
+        # pys.del_data()
         
         if trange != None:
             
@@ -734,7 +704,7 @@ def norm_cross_heli(enc='all',trange=None,rlim=35,tau=30,overlap=0.5,tau_unit='m
         if quiescent:
             #----------------------Organizing CSVs for in Data-------------------------#
             
-            csv_path = '/Users/besh2109/Desktop/Quiescent Region Connectivity/psp_regions/region_data/'
+            csv_path = str(Path('~Desktop/Quiescent Region Connectivity/psp_regions/region_data/').expanduser())
             
             csv_name = 'enc_'+str(i)+'_regions_raw.csv'
             
@@ -810,13 +780,21 @@ def norm_cross_heli(enc='all',trange=None,rlim=35,tau=30,overlap=0.5,tau_unit='m
                 dens_time = dens_time[icme_where]
                 # position = position[icme_where]
                 # data = data[icme_where]
-                Br_Va = Br_Va[icme_where]
-                Bt_Va = Bt_Va[icme_where]
-                Bn_Va = Bn_Va[icme_where]
+                # Br_Va = Br_Va[icme_where]
+                # Bt_Va = Bt_Va[icme_where]
+                # Bn_Va = Bn_Va[icme_where]
                 
                 Vr_down = Vr_down[icme_where]
                 Vt_down = Vt_down[icme_where]
                 Vn_down = Vn_down[icme_where]
+                
+                Br_Va_fluc = Br_Va_fluc[icme_where]
+                Bt_Va_fluc = Bt_Va_fluc[icme_where]
+                Bn_Va_fluc = Bn_Va_fluc[icme_where]
+                
+                Vr_down_fluc = Vr_down_fluc[icme_where]
+                Vt_down_fluc = Vt_down_fluc[icme_where]
+                Vn_down_fluc = Vn_down_fluc[icme_where]
                 
                 
                 
@@ -1081,18 +1059,18 @@ def norm_cross_heli(enc='all',trange=None,rlim=35,tau=30,overlap=0.5,tau_unit='m
             
             if save:
                 
-                save_path = '/Users/besh2109/Desktop/Cross Heli/tplot_files/'
+                save_path = str(Path('~/Desktop/Cross Heli/tplot_files/').expanduser())
                 save_name_cross = 'cross_heli_enc_'+str(i)+'.cdf'
                 
                 
-                pyt.store_data("cont_cross_heli",data={'x':dens_time, 'y':cross_heli})
+                pys.store_data("cont_cross_heli",data={'x':dens_time, 'y':cross_heli})
                 
-                pyt.store_data("norm_cross_heli",data={'x':cross_heli_time, 'y':cross_heli_av})
+                pys.store_data("norm_cross_heli",data={'x':cross_heli_time, 'y':cross_heli_av})
     
                 
                 cdf_var_list = ["cont_cross_heli","norm_cross_heli"]
                 
-                pyt.tplot_save(cdf_var_list,save_path+save_name_cross)
+                pys.tplot_save(cdf_var_list,save_path+save_name_cross)
                 
     breakpoint()
 
