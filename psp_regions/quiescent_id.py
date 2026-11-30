@@ -31,6 +31,52 @@ from concurrent.futures import ProcessPoolExecutor, as_completed
 import traceback
 from .turbulence_utils import parse_encounter_spec
 # import matplotlib.pyplot as plt
+import pickle
+import xarray as xr
+
+
+def _dir_path(path):
+    """Expand a ~-prefixed directory path, keeping a trailing separator.
+
+    `str(Path('~/dir/').expanduser())` strips the trailing slash, which turns
+    `dir + filename` into `dirfilename` (e.g. `psp_regionsEnc_1_...`). This
+    helper preserves the separator so the concatenation idiom keeps working.
+    """
+    return str(Path(path).expanduser()).rstrip(os.sep) + os.sep
+
+
+def _read_span_cdf(path, names):
+    """Read arrays from a SPAN flags CDF without registering them in the tplot.
+
+    The SPAN CDF files are pickles of xarray DataArrays written by pyspedas'
+    tplot_save. Calling pys.tplot_restore() to read them registers the
+    variables in the global tplot singleton, but these variables lack
+    'overplots_mpl' in their plot_options dict, which crashes tplot_names()
+    (and hence any later pyspedas call, e.g. the ephemeris load) with a
+    KeyError. Extracting the arrays directly avoids that entirely.
+
+    Parameters
+    ----------
+    path : str
+        Full path to the .cdf file.
+    names : list[str]
+        Names of the variables to extract.
+
+    Returns
+    -------
+    dict mapping variable name -> pyspedas get_data namedtuple ([0]=times, [1]=y)
+    """
+    with open(path, 'rb') as f:
+        temp = pickle.load(f)
+    result = {}
+    for i in range(1, temp[0] + 1):
+        v = temp[i]
+        if isinstance(v, xr.DataArray) and v.name in names:
+            result[v.name] = pys.get_data(None, data_quant_in=v)
+    missing = [n for n in names if n not in result]
+    if missing:
+        raise RuntimeError(f'Could not read variables {missing} from {path}')
+    return result
 
 
 fields_id = os.environ['PSP_FIELDS_ID']
@@ -270,7 +316,7 @@ def quiescent_id_one(enc_num, analysis='all', mode='csv', runs=20, thresh=0.95, 
         
     title = 'Encounter '+str(enc_num)+': '+t0p[0:20]+' to '+tfp[0:20]
         
-    z_save_path = str(Path('~/Documents/z_save/tplot/').expanduser())
+    z_save_path = _dir_path('~/Documents/z_save/tplot/')
     z_save_name = 'z_tplot_enc'+str(enc_num)+'.cdf'
         
     filecheck = os.path.isfile(z_save_path+z_save_name)
@@ -401,7 +447,7 @@ def quiescent_id_one(enc_num, analysis='all', mode='csv', runs=20, thresh=0.95, 
             i_max = len(carr_time) #maximum index, i 
             wndw_bars = np.array(carr_time[0])
                 
-            csv_savepath = str(Path('~/Desktop/Quiescent Region Connectivity/psp_regions/longitude_regions/').expanduser())
+            csv_savepath = _dir_path('~/Desktop/Quiescent Region Connectivity/psp_regions/longitude_regions/')
             csv_savename = 'enc_'+str(enc_num)+'_quiescent_longitude.csv'
                 
             carr_int = 0
@@ -441,7 +487,7 @@ def quiescent_id_one(enc_num, analysis='all', mode='csv', runs=20, thresh=0.95, 
             i_max = len(z_time)
             # wndw_bars = np.array(z_time[0])
                 
-            csv_savepath = str(Path('~/Desktop/Quiescent Region Connectivity/psp_regions/time_regions/').expanduser())
+            csv_savepath = _dir_path('~/Desktop/Quiescent Region Connectivity/psp_regions/time_regions/')
             csv_savename = 'enc_'+str(enc_num)+'_quiescent_time.csv'
                 
             bin_size = i_max/500
@@ -699,7 +745,7 @@ def quiescent_id_one(enc_num, analysis='all', mode='csv', runs=20, thresh=0.95, 
     # plt.show()
         
     tplot_savename = 'Enc_'+str(enc_num)+'_quiescent_flags.cdf'
-    tplot_savepath = str(Path('~/Desktop/Quiescent Region Connectivity/psp_regions/').expanduser())
+    tplot_savepath = _dir_path('~/Desktop/Quiescent Region Connectivity/psp_regions/')
 
     tplot_time = z_time
     tplot_z = z
@@ -752,8 +798,11 @@ def quiescent_id_one(enc_num, analysis='all', mode='csv', runs=20, thresh=0.95, 
         
     if full_run: #if you specify full run, this routine will go ahead and write results to csv.
         quiescent_id_thresh(enc=enc_num,mode='csv')
-        
-        
+
+    # Clear the tplot so the worker process does not retain this encounter's
+    # arrays (and the CDF-writing copies) when the next encounter starts.
+    pys.del_data()
+
 
 
 def run_quiescent_id_parallel(enc='all', max_workers=12, analysis='all', mode='csv', runs=20, thresh=0.95, bincount=499, full_run=True, verbose=True):
@@ -839,7 +888,7 @@ def quiescent_id_thresh(enc='all',kind='rand',thresh=0.5,split_num=6,mode='solop
     
     for i in enc:
         
-        tplot_filepath = str(Path('~/Desktop/Quiescent Region Connectivity/psp_regions/').expanduser())
+        tplot_filepath = _dir_path('~/Desktop/Quiescent Region Connectivity/psp_regions/')
         tplot_filename = 'Enc_'+str(i)+'_quiescent_flags.cdf'
         
         # pys.tplot_names()
@@ -1223,7 +1272,7 @@ def quiescent_id_thresh(enc='all',kind='rand',thresh=0.5,split_num=6,mode='solop
             
             # breakpoint()
             
-            csv_savepath = str(Path('~/Desktop/Quiescent Region Connectivity/psp_regions/region_data/').expanduser())
+            csv_savepath = _dir_path('~/Desktop/Quiescent Region Connectivity/psp_regions/region_data/')
             csv_savename = 'enc_'+str(i)+'_regions_raw.csv'
             csv_isdir = os.path.isdir(csv_savepath)
     
@@ -1379,7 +1428,7 @@ def quiescent_prop(t0='2018-11-05',tf='2018-11-06'): #quiescent region propertie
         enci+=1
     
     csv_filename = 'enc_'+str(encounter)+'_regions_raw.csv'
-    csv_path=str(Path('~/Desktop/Quiescent Region Connectivity/psp_regions/region_data/').expanduser())
+    csv_path=_dir_path('~/Desktop/Quiescent Region Connectivity/psp_regions/region_data/')
 
     # psp.fields(trange=[t0,tf], datatype='mag_RTN_4_Sa_per_Cyc',username=fields_id,password=fields_pass, level='l2',last_version=True)
     # mag_data = pys.get_data('psp_fld_l2_mag_RTN_4_Sa_per_Cyc')
@@ -1472,6 +1521,8 @@ def quiescent_calc(t0='2018-11-05',tf='2018-11-06',pickle=False): #calculates z,
     
     mag_time_arr = mag_data[0]
     mag_data_arr = mag_data[1]
+    # Release the tplot-held copy; mag_time_arr/mag_data_arr keep the raw data.
+    pys.del_data()
     
     b_mag = np.sqrt(mag_data_arr[:,0]**2+mag_data_arr[:,1]**2+mag_data_arr[:,2]**2)
     
@@ -1497,6 +1548,7 @@ def quiescent_calc(t0='2018-11-05',tf='2018-11-06',pickle=False): #calculates z,
         
         vel_time_arr = vel_data[0]
         vel_data_arr = vel_data[1]
+        pys.del_data()
         
         v_r_data = vel_data_arr[:,0]
         
@@ -1521,6 +1573,8 @@ def quiescent_calc(t0='2018-11-05',tf='2018-11-06',pickle=False): #calculates z,
         
         vel_time_arr_spc = vel_data_spc[0]
         vel_data_arr_spc = vel_data_spc[1]
+        # Release the tplot-held copies of SPI/SPC; local arrays keep the data.
+        pys.del_data()
         
         spc_vr = vel_data_arr_spc[:,0]
         
@@ -1600,15 +1654,14 @@ def quiescent_calc(t0='2018-11-05',tf='2018-11-06',pickle=False): #calculates z,
         #--------------------------------------------------------------------#
         
         span_check_savename = 'SPAN_SPC_QTN_flags'+'_enc_'+str(encounter)+'.cdf'
-        span_check_savepath = str(Path('~/Documents/SPAN Checks/').expanduser())
-        
-        pys.tplot_restore(span_check_savepath+span_check_savename)
-    
-        SPAN_QTN_flag = pys.get_data('SPAN_qual_flag')
+        span_check_savepath = _dir_path('~/Documents/SPAN Checks/')
+
+        span_data = _read_span_cdf(os.path.join(span_check_savepath, span_check_savename), ['SPAN_qual_flag', 'SPC_qual_flag'])
+        SPAN_QTN_flag = span_data['SPAN_qual_flag']
         SPAN_flag_time = SPAN_QTN_flag[0]
         SPAN_flag = SPAN_QTN_flag[1]
-        
-        SPC_QTN_flag = pys.get_data('SPC_qual_flag')
+
+        SPC_QTN_flag = span_data['SPC_qual_flag']
         SPC_flag_time = SPC_QTN_flag[0]
         SPC_flag = SPC_QTN_flag[1]
         
@@ -1730,6 +1783,8 @@ def quiescent_calc(t0='2018-11-05',tf='2018-11-06',pickle=False): #calculates z,
         
     psp.fields(trange=[t0,tf], datatype='ephem_spp_hg', level='l1',last_version=True,username=fields_id,password=fields_pass,no_update=True)
     pos_data = pys.get_data('position') #retrieve PSP position data from tplot variable
+    # Release the tplot-held copy; pos_time_arr/pos_data_arr keep the data.
+    pys.del_data()
 
     pos_time_arr = pos_data[0]
     pos_data_arr = pos_data[1]
@@ -1875,13 +1930,20 @@ def quiescent_calc(t0='2018-11-05',tf='2018-11-06',pickle=False): #calculates z,
     # breakpoint()
     if pickle:
         
-        pickle_path = str(Path('~/Documents/z_pickle/').expanduser())
+        pickle_path = _dir_path('~/Documents/z_pickle/')
         pickle_name = ''
         
     
-    return {'z_time':z_time_arr,'z':z,'quiet_z':quiet_z,\
-            'b_time':mag_time_arr,'Br':-br_meas*b_mag,'Bt':-bt_meas*b_mag,'Bn':-bn_meas*b_mag,'quiet_B':quiet_b,'B_mag':b_mag, \
-            'carr_time':carr_time,'carr_long':carr_long,'carr_lat':carr_lat,'carr_dif':carr_dif_i,'time_dif':time_dif_i}
+    # Drop the unused Bt/Bn/time_dif arrays and release the loaded tplot
+    # variables (mag/spi/spc/ephem) before returning, so the worker does not
+    # accumulate them across encounters. Only the return dict is retained.
+    varis = {'z_time':z_time_arr,'z':z,'quiet_z':quiet_z,\
+             'b_time':mag_time_arr,'Br':-br_meas*b_mag,'quiet_B':quiet_b,'B_mag':b_mag, \
+             'carr_time':carr_time,'carr_long':carr_long,'carr_lat':carr_lat,'carr_dif':carr_dif_i}
+
+    pys.del_data()
+
+    return varis
         
 def quiescent_calc_enc(enc_num,enc_radius=60,save=False):
     # enc_num = enc_start
@@ -1942,7 +2004,7 @@ def quiescent_calc_enc(enc_num,enc_radius=60,save=False):
         carr_lat = varis['carr_lat']
         carr_dif = varis['carr_dif']
         
-        save_path = str(Path('~/Documents/z_save/').expanduser())
+        save_path = _dir_path('~/Documents/z_save/')
         
         pickle_tag = 'pickle/'
         numpy_tag = 'numpy/'
@@ -2041,7 +2103,7 @@ def quiescent_plot(t0='2018-11-04',tf='2018-11-05',enc=None,enc_radius=75,title=
                 # per_dist = per_dist_lst[enci]
             enci+=1
 
-    z_save_path = str(Path('~/Documents/z_save/z_v03/tplot/').expanduser())
+    z_save_path = _dir_path('~/Documents/z_save/z_v03/tplot/')
     z_save_name = 'z_tplot_enc'+str(enc_num)+'.cdf'
     
     filecheck = os.path.isfile(z_save_path+z_save_name)
@@ -2188,7 +2250,7 @@ def quiescent_plot(t0='2018-11-04',tf='2018-11-05',enc=None,enc_radius=75,title=
         # else:
         #     tffloat=pys.time_float(tf)
 
-    qregion_savepath = str(Path('~/Desktop/Quiescent Region Connectivity/psp_regions/region_data/').expanduser())
+    qregion_savepath = _dir_path('~/Desktop/Quiescent Region Connectivity/psp_regions/region_data/')
     
     # breakpoint()
 
@@ -2367,7 +2429,7 @@ def quiescent_plot(t0='2018-11-04',tf='2018-11-05',enc=None,enc_radius=75,title=
         #     leg.legend_handles[2].set_linewidth(3) 
             # leg.legend_handles[3].set_linewidth(1.5) 
     
-    savepath_no_enc = str(Path('~/Desktop/Quiescent Region Connectivity/psp_regions/z_plots/').expanduser())
+    savepath_no_enc = _dir_path('~/Desktop/Quiescent Region Connectivity/psp_regions/z_plots/')
     
     savepath_enc = savepath_no_enc+'Encs/'#+str(enc_num)+'/'
     
@@ -2698,7 +2760,7 @@ def SPAN_FOV(enc=1,enc_radius=45,plot=False, store=False):
         if store:
         
             tplot_savename = 'SPAN_ion_fov_flags'+'_enc_'+str(enc_num)+'.cdf'
-            tplot_savepath = str(Path('~/Documents/SPAN Checks/FOV flags/').expanduser())
+            tplot_savepath = _dir_path('~/Documents/SPAN Checks/FOV flags/')
     
             tplot_time = times_unix
             
@@ -2895,11 +2957,10 @@ def SPAN_SPC_QTN(enc=6,enc_radius=60,plot=False, store=False):
         #------------------construct SPAN quality flag---------------------#
         
         span_check_savename = 'SPAN_ion_fov_flags_enc_'+str(enc_num)+'.cdf'
-        span_check_savepath = str(Path('~/Documents/SPAN Checks/FOV flags/').expanduser())
-        
-        pys.tplot_restore(span_check_savepath+span_check_savename)
-        
-        fov_flag_average = pys.get_data('phi_fov_average')
+        span_check_savepath = _dir_path('~/Documents/SPAN Checks/FOV flags/')
+
+        span_data = _read_span_cdf(os.path.join(span_check_savepath, span_check_savename), ['phi_fov_average'])
+        fov_flag_average = span_data['phi_fov_average']
         fov_av_time = fov_flag_average[0]
         fov_flag_av = fov_flag_average[1]
         
@@ -3015,7 +3076,7 @@ def SPAN_SPC_QTN(enc=6,enc_radius=60,plot=False, store=False):
         if store:
             # breakpoint()
             tplot_savename = 'SPAN_SPC_QTN_flags'+'_enc_'+str(enc_num)+'.cdf'
-            tplot_savepath = str(Path('~/Documents/SPAN Checks/').expanduser())
+            tplot_savepath = _dir_path('~/Documents/SPAN Checks/')
     
             tplot_time_spi = spi_dens_time_cor
             tplot_time_spc = spi_time
