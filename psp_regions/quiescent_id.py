@@ -1454,7 +1454,7 @@ def quiescent_calc(t0='2018-11-05',tf='2018-11-06',pickle=False): #calculates z,
     mag_infile = mag_file_path+mag_file_name
     
 
-    psp.fields(trange=[t0,tf], datatype='mag_RTN_4_Sa_per_Cyc', level='l2',last_version=True,username=fields_id,password=fields_pass)
+    psp.fields(trange=[t0,tf], datatype='mag_RTN_4_Sa_per_Cyc', level='l2',last_version=True,username=fields_id,password=fields_pass,no_update=True)
     # psp.fields(trange=[t0,tf], datatype='mag_RTN', level='l2',last_version=True)
     
     mag_data = pys.get_data('psp_fld_l2_mag_RTN_4_Sa_per_Cyc')
@@ -1482,7 +1482,7 @@ def quiescent_calc(t0='2018-11-05',tf='2018-11-06',pickle=False): #calculates z,
     # breakpoint()
     if encounter in [1]:
 
-        psp.spc(trange=[t0,tf], level='L3',username=sweap_id,password=sweap_pass,last_version=True)
+        psp.spc(trange=[t0,tf], level='L3',username=sweap_id,password=sweap_pass,last_version=True,no_update=True)
         vel_data = pys.get_data('psp_spc_vp_fit_RTN')
         
         vel_time_arr = vel_data[0]
@@ -1492,7 +1492,7 @@ def quiescent_calc(t0='2018-11-05',tf='2018-11-06',pickle=False): #calculates z,
         
     else:
         
-        psp.spi(trange=[t0,tf],level='L3',datatype='spi_sf00',username=sweap_id,password=sweap_pass,last_version=True)
+        psp.spi(trange=[t0,tf],level='L3',datatype='spi_sf00',username=sweap_id,password=sweap_pass,last_version=True,no_update=True)
         vel_data_spi = pys.get_data('psp_spi_VEL_RTN_SUN')
         vel_time_arr_spi = vel_data_spi[0]
         vel_data_arr_spi = vel_data_spi[1]
@@ -1501,7 +1501,7 @@ def quiescent_calc(t0='2018-11-05',tf='2018-11-06',pickle=False): #calculates z,
         
         
         
-        psp.spc(trange=[t0,tf], level='L3',username=sweap_id,password=sweap_pass,last_version=True)
+        psp.spc(trange=[t0,tf], level='L3',username=sweap_id,password=sweap_pass,last_version=True,no_update=True)
         
         
         vel_data_spc = pys.get_data('psp_spc_vp_fit_RTN')
@@ -1718,7 +1718,7 @@ def quiescent_calc(t0='2018-11-05',tf='2018-11-06',pickle=False): #calculates z,
         vel_time_arr = vel_time_construct
         v_r_data = vel_r_data_construct
         
-    psp.fields(trange=[t0,tf], datatype='ephem_spp_hg', level='l1',last_version=True,username=fields_id,password=fields_pass)
+    psp.fields(trange=[t0,tf], datatype='ephem_spp_hg', level='l1',last_version=True,username=fields_id,password=fields_pass,no_update=True)
     pos_data = pys.get_data('position') #retrieve PSP position data from tplot variable
 
     pos_time_arr = pos_data[0]
