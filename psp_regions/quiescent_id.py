@@ -27,6 +27,9 @@ import matplotlib.colors
 
 import psp_regions.utils as utils
 from pathlib import Path
+from concurrent.futures import ProcessPoolExecutor, as_completed
+import traceback
+from .turbulence_utils import parse_encounter_spec
 # import matplotlib.pyplot as plt
 
 
@@ -171,539 +174,650 @@ def assign_closest_index_vec(arr_one, arr_two):
 
     return closest_indices
 
-def quiescent_id(analysis='all', mode='csv',runs=20,enc_start=1,enc_end=13,thresh=0.95,bincount=499,full_run=True): # analysis chooses type of analysis you want to do, mode is broken, 
-                                                                  # runs means number of runs to do the random analysis, 
-                                                                  # enc_start specifies the encounter to start on.
-        
-    if runs<1:
+def _validate_runs(runs):
+    """Keep runs in a sane range."""
+    if runs < 1:
         print()
-        print("Invalid run count. Number entered ("+str(runs)+") is < 1. Setting to 1 run.")
+        print("Invalid run count. Number entered (" + str(runs) + ") is < 1. Setting to 1 run.")
         print()
         time.sleep(4)
         runs = 1
-    if runs>5000:
+    if runs > 5000:
         print()
-        print("You do not need "+str(runs)+" runs. Setting it to 5000.")
+        print("You do not need " + str(runs) + " runs. Setting it to 5000.")
         print()
         time.sleep(4)
         runs = 5000
-        
-    enc_num = enc_start
-    
+    return runs
+
+
+def _load_hpos():
+    """Load the full-mission PSP position CDF (shared across encounters)."""
     hpos_path = CONFIG['local_data_dir']+'/fields/l1/ephem_eclipj2000/full_mission/'
     pys.cdf_to_tplot(hpos_path+'spp_fld_l1_ephem_eclipj2000_20180812_090000_20250831_090000_v02.cdf')
     hpos = pys.get_data('position')
-    
-    hpos_time_arr = hpos[0]
-    hpos_data_arr = hpos[1]
-    
-    enc_ind = (enc_num-1)
+    return hpos[0], hpos[1]
 
-    for enc in enc_flt[enc_ind:enc_end]:
-        enc_str = pys.time_string(enc[0])
-        enc_end = pys.time_string(enc[1])
+
+def quiescent_id(analysis='all', mode='csv', runs=20, enc_start=1, enc_end=13, thresh=0.95, bincount=499, full_run=True):
+    # analysis chooses type of analysis you want to do, mode is broken,
+    # runs means number of runs to do the random analysis,
+    # enc_start specifies the encounter to start on.
+    runs = _validate_runs(runs)
+    hpos_time_arr, hpos_data_arr = _load_hpos()
+    for enc_num in range(enc_start, enc_end + 1):
+        quiescent_id_one(enc_num, analysis=analysis, mode=mode, runs=runs, thresh=thresh, bincount=bincount, full_run=full_run,
+                         hpos_time_arr=hpos_time_arr, hpos_data_arr=hpos_data_arr)
+
+
+def quiescent_id_one(enc_num, analysis='all', mode='csv', runs=20, thresh=0.95, bincount=499, full_run=True,
+                     hpos_time_arr=None, hpos_data_arr=None):
+    """Run the quiescent-region identification for a single encounter.
+
+    Parameters
+    ----------
+    enc_num : int
+        Encounter number (1-based) to process.
+    analysis : 'all', 'time', 'long', 'rand' (or a subset string like 'no rand')
+        Type of analysis to run.
+    mode : str
+        Output mode (currently unused; kept for backwards compatibility).
+    runs : int
+        Number of random-analysis runs.
+    thresh : float
+        Fraction threshold used in the random/time/long analysis.
+    bincount : int
+        Number of random bins.
+    full_run : bool
+        If True, also write results to CSV via quiescent_id_thresh.
+    hpos_time_arr, hpos_data_arr : optional
+        Pre-loaded full-mission position arrays. If not provided, they are
+        loaded from disk inside this function.
+    """
+    runs = _validate_runs(runs)
+
+    if hpos_time_arr is None or hpos_data_arr is None:
+        hpos_time_arr, hpos_data_arr = _load_hpos()
+
+    enc = enc_flt[enc_num - 1]
+
+    enc_str = pys.time_string(enc[0])
+    enc_end = pys.time_string(enc[1])
         
-        hpos_where = np.where((hpos_time_arr>enc[0])&(hpos_time_arr<enc[1]))
-        hpos_where = hpos_where[0]
+    hpos_where = np.where((hpos_time_arr>enc[0])&(hpos_time_arr<enc[1]))
+    hpos_where = hpos_where[0]
         
-        hpos_time = hpos_time_arr[hpos_where]
+    hpos_time = hpos_time_arr[hpos_where]
         
-        hposx_data = hpos_data_arr[hpos_where,0]
-        hposy_data = hpos_data_arr[hpos_where,1]
-        hposz_data = hpos_data_arr[hpos_where,2]
+    hposx_data = hpos_data_arr[hpos_where,0]
+    hposy_data = hpos_data_arr[hpos_where,1]
+    hposz_data = hpos_data_arr[hpos_where,2]
         
-        R = (np.sqrt(hposx_data**2+hposy_data**2+hposz_data**2)-Rs)/Rs
+    R = (np.sqrt(hposx_data**2+hposy_data**2+hposz_data**2)-Rs)/Rs
         
-        R_where = np.where(R<65)
-        R_where = R_where[0]
+    R_where = np.where(R<65)
+    R_where = R_where[0]
         
-        time_select = hpos_time[R_where]
-        t0p = pys.time_string(time_select[0],fmt='%Y%m%d_%H%M%S')
-        tfp = pys.time_string(time_select[-1],fmt='%Y%m%d_%H%M%S')
+    time_select = hpos_time[R_where]
+    t0p = pys.time_string(time_select[0],fmt='%Y%m%d_%H%M%S')
+    tfp = pys.time_string(time_select[-1],fmt='%Y%m%d_%H%M%S')
         
-        # breakpoint()
+    # breakpoint()
         
-        t0 = pys.time_string(time_select[0])
-        tf = pys.time_string(time_select[-1])
+    t0 = pys.time_string(time_select[0])
+    tf = pys.time_string(time_select[-1])
         
-        title = 'Encounter '+str(enc_num)+': '+t0p[0:20]+' to '+tfp[0:20]
+    title = 'Encounter '+str(enc_num)+': '+t0p[0:20]+' to '+tfp[0:20]
         
-        z_save_path = str(Path('~/Documents/z_save/tplot/').expanduser())
-        z_save_name = 'z_tplot_enc'+str(enc_num)+'.cdf'
+    z_save_path = str(Path('~/Documents/z_save/tplot/').expanduser())
+    z_save_name = 'z_tplot_enc'+str(enc_num)+'.cdf'
         
-        filecheck = os.path.isfile(z_save_path+z_save_name)
+    filecheck = os.path.isfile(z_save_path+z_save_name)
         
-        # breakpoint()
+    # breakpoint()
         
-        if filecheck:
-            pys.tplot_restore(z_save_path+z_save_name)
+    if filecheck:
+        pys.tplot_restore(z_save_path+z_save_name)
             
-            z_data = pys.get_data('z')
-            z_time = z_data[0]
-            z = z_data[1]
+        z_data = pys.get_data('z')
+        z_time = z_data[0]
+        z = z_data[1]
             
-            quiet_z_data = pys.get_data('quiet_z')
-            quiet_z = quiet_z_data[1]
+        quiet_z_data = pys.get_data('quiet_z')
+        quiet_z = quiet_z_data[1]
             
-            b_data = pys.get_data('Br')
-            b_time = b_data[0]
-            Br = b_data[1]
+        b_data = pys.get_data('Br')
+        b_time = b_data[0]
+        Br = b_data[1]
             
-            quiet_B_data = pys.get_data('quiet_B')
-            quiet_B = quiet_B_data[0]
-            B_mag = quiet_B_data[1]
+        quiet_B_data = pys.get_data('quiet_B')
+        quiet_B = quiet_B_data[0]
+        B_mag = quiet_B_data[1]
             
-            carr_data = pys.get_data('carr_lon')
-            carr_time = carr_data[0]
-            carr_long = carr_data[1]
+        carr_data = pys.get_data('carr_lon')
+        carr_time = carr_data[0]
+        carr_long = carr_data[1]
             
-            carr_data = pys.get_data('carr_lat')
-            carr_lat = carr_data[1]
+        carr_data = pys.get_data('carr_lat')
+        carr_lat = carr_data[1]
             
-            carr_data = pys.get_data('carr_dif')
-            carr_dif = carr_data[1]
+        carr_data = pys.get_data('carr_dif')
+        carr_dif = carr_data[1]
             
-        else:
-            varis = quiescent_calc(t0=t0,tf=tf)
+    else:
+        varis = quiescent_calc(t0=t0,tf=tf)
     
-            z_time = varis['z_time']
-            z = varis['z']
-            quiet_z = varis['quiet_z']
-            b_time = varis['b_time']
-            Br = varis['Br']
-            quiet_B = varis['quiet_B']
-            B_mag = varis['B_mag']
+        z_time = varis['z_time']
+        z = varis['z']
+        quiet_z = varis['quiet_z']
+        b_time = varis['b_time']
+        Br = varis['Br']
+        quiet_B = varis['quiet_B']
+        B_mag = varis['B_mag']
             
-            carr_time = varis['carr_time']
-            carr_long = varis['carr_long']
-            carr_lat = varis['carr_lat']
-            carr_dif = varis['carr_dif']
+        carr_time = varis['carr_time']
+        carr_long = varis['carr_long']
+        carr_lat = varis['carr_lat']
+        carr_dif = varis['carr_dif']
             
-        # breakpoint()
+    # breakpoint()
         
-        analysis_type = np.array(['long','time','rand'])
+    analysis_type = np.array(['long','time','rand'])
         
-        if analysis == 'all':
-            analyses=analysis_type
-        elif analysis in ['no rand','no long','no time']:
-            no_type = analysis[3:]
-            no_check = np.array(analysis_type)
-            no_where = np.where(no_check != no_type)
-            no_where = no_where[0]
-            analyses = no_check[no_where]
-        elif analysis in analysis_type:
-            analyses = np.array([analysis])
-        else:
-            analyses = np.array(['time'])
-            print('')
-            print("Analysis specified not in type list, using time. Acceptable keywords are 'long' (longitude) ,'time' (time), and 'rand' (random).")
-            print('')
+    if analysis == 'all':
+        analyses=analysis_type
+    elif analysis in ['no rand','no long','no time']:
+        no_type = analysis[3:]
+        no_check = np.array(analysis_type)
+        no_where = np.where(no_check != no_type)
+        no_where = no_where[0]
+        analyses = no_check[no_where]
+    elif analysis in analysis_type:
+        analyses = np.array([analysis])
+    else:
+        analyses = np.array(['time'])
+        print('')
+        print("Analysis specified not in type list, using time. Acceptable keywords are 'long' (longitude) ,'time' (time), and 'rand' (random).")
+        print('')
         
         
 
         
-        z_i = np.array(z)
+    z_i = np.array(z)
         
-        nans, x = nan_helper(z_i)
-        nan_group_indices = find_nan_groups_indices(z_i)
+    nans, x = nan_helper(z_i)
+    nan_group_indices = find_nan_groups_indices(z_i)
         
-        long_arr = np.array([],dtype=int)
-        for bbeg in nan_group_indices:
-            if len(bbeg)>200:
-                long_arr = np.append(long_arr,bbeg)
+    long_arr = np.array([],dtype=int)
+    for bbeg in nan_group_indices:
+        if len(bbeg)>200:
+            long_arr = np.append(long_arr,bbeg)
                 
-        nans[long_arr] = False
+    nans[long_arr] = False
         
-        #interpolate over the nans that are very short
-        z_i[nans] = np.interp(x(nans), x(~nans), z_i[~nans])
+    #interpolate over the nans that are very short
+    z_i[nans] = np.interp(x(nans), x(~nans), z_i[~nans])
         
-        nanwhere = np.isnan(z_i)
+    nanwhere = np.isnan(z_i)
         
-        nanlst=[]
+    nanlst=[]
         
-        for i in range(len(nanwhere)-1):
-            if nanwhere[i]==nanwhere[i+1]: 
-                nanlst.append(False)
-            else:
-                nanlst.append(True)
-        
-        if np.isnan(z_i[-1]):
-            nanlst.append(True)
-        else:
+    for i in range(len(nanwhere)-1):
+        if nanwhere[i]==nanwhere[i+1]: 
             nanlst.append(False)
+        else:
+            nanlst.append(True)
         
-        nanlst_arr = np.array(nanlst)
+    if np.isnan(z_i[-1]):
+        nanlst.append(True)
+    else:
+        nanlst.append(False)
         
-        truewhere = np.where(nanlst_arr)
+    nanlst_arr = np.array(nanlst)
         
-        bindices = truewhere[0] #bin indices, or BINdicess
+    truewhere = np.where(nanlst_arr)
         
-        bin_lst = []
-        bin_time_lst = []
-        for i in range(int(len(bindices)/2)):
-            bin_lst.append([bindices[2*i],bindices[2*i+1]])
-            bin_time_lst.append([z_time[bindices[2*i]],z_time[bindices[2*i+1]]])
+    bindices = truewhere[0] #bin indices, or BINdicess
+        
+    bin_lst = []
+    bin_time_lst = []
+    for i in range(int(len(bindices)/2)):
+        bin_lst.append([bindices[2*i],bindices[2*i+1]])
+        bin_time_lst.append([z_time[bindices[2*i]],z_time[bindices[2*i+1]]])
 
-        bindices = np.array(bin_lst)
+    bindices = np.array(bin_lst)
 
-        bin_edges = np.array(bin_time_lst)
-        # bin_edges = np.sort(bin_edges)
+    bin_edges = np.array(bin_time_lst)
+    # bin_edges = np.sort(bin_edges)
         
-        # breakpoint()
+    # breakpoint()
         
-        for j in range(len(analyses)):
+    for j in range(len(analyses)):
             
-            atype = analyses[j]
-        #---------------- longitude analysis, set bars evenly in longitude --------------------#
-            if atype == 'long':
-                i_max = len(carr_time) #maximum index, i 
-                wndw_bars = np.array(carr_time[0])
+        atype = analyses[j]
+    #---------------- longitude analysis, set bars evenly in longitude --------------------#
+        if atype == 'long':
+            i_max = len(carr_time) #maximum index, i 
+            wndw_bars = np.array(carr_time[0])
                 
-                csv_savepath = str(Path('~/Desktop/Quiescent Region Connectivity/psp_regions/longitude_regions/').expanduser())
-                csv_savename = 'enc_'+str(enc_num)+'_quiescent_longitude.csv'
+            csv_savepath = str(Path('~/Desktop/Quiescent Region Connectivity/psp_regions/longitude_regions/').expanduser())
+            csv_savename = 'enc_'+str(enc_num)+'_quiescent_longitude.csv'
                 
-                carr_int = 0
-                for i in range(i_max):
+            carr_int = 0
+            for i in range(i_max):
                     
-                    carr_int+=carr_dif[i]
+                carr_int+=carr_dif[i]
                     
-                    if np.abs(carr_int) > 0.82: #0.082 degrees for granulation scale, 0.82 is supergranulation scale
-                        wndw_bars = np.append(wndw_bars,carr_time[i])
-                        carr_int = 0
-                    if i==i_max-1:
-                        wndw_bars = np.append(wndw_bars,z_time[-1])
+                if np.abs(carr_int) > 0.82: #0.082 degrees for granulation scale, 0.82 is supergranulation scale
+                    wndw_bars = np.append(wndw_bars,carr_time[i])
+                    carr_int = 0
+                if i==i_max-1:
+                    wndw_bars = np.append(wndw_bars,z_time[-1])
                 
-                for jjj in bin_edges:
-                    bar_where = np.where((wndw_bars>=jjj[0])&(wndw_bars<=jjj[1]))
-                    bar_where = bar_where[0]
+            for jjj in bin_edges:
+                bar_where = np.where((wndw_bars>=jjj[0])&(wndw_bars<=jjj[1]))
+                bar_where = bar_where[0]
                     
-                    wndw_bars = np.delete(wndw_bars,bar_where)
-                    wndw_bars = np.append(wndw_bars,jjj)
+                wndw_bars = np.delete(wndw_bars,bar_where)
+                wndw_bars = np.append(wndw_bars,jjj)
                 
-                wndw_bars = np.sort(wndw_bars)
-                wndw_bars_shape = wndw_bars.shape
+            wndw_bars = np.sort(wndw_bars)
+            wndw_bars_shape = wndw_bars.shape
                 
-                bin_store_l = wndw_bars
+            bin_store_l = wndw_bars
                 
-                # fis1 = plt.figure(figsize=(15,5))
-                # axs = fis1.add_subplot(1,1,1)
-                # axs.plot(b_time,Br)
-                # axs.vlines(wndw_bars,color='green',ymax=50,ymin=-50)
-                # plt.show()
+            # fis1 = plt.figure(figsize=(15,5))
+            # axs = fis1.add_subplot(1,1,1)
+            # axs.plot(b_time,Br)
+            # axs.vlines(wndw_bars,color='green',ymax=50,ymin=-50)
+            # plt.show()
                 
-                # breakpoint()
+            # breakpoint()
             
-        #------------------ time analysis, set bars evenly in time ---------------------------#
+    #------------------ time analysis, set bars evenly in time ---------------------------#
         
-            if atype == 'time':
+        if atype == 'time':
+            i_max = len(z_time)
+            # wndw_bars = np.array(z_time[0])
+                
+            csv_savepath = str(Path('~/Desktop/Quiescent Region Connectivity/psp_regions/time_regions/').expanduser())
+            csv_savename = 'enc_'+str(enc_num)+'_quiescent_time.csv'
+                
+            bin_size = i_max/500
+                
+            bins = np.arange(501)*bin_size
+            bins[-1] = np.floor(bins[-1])-1 #makes sure the last index is correctly in indexing range.
+            bins = np.array(np.round(bins),dtype=np.int32)
+                
+                
+            for jjj in bindices:
+                bar_where = np.where((bins>=jjj[0])&(bins<=jjj[1]))
+                bar_where = bar_where[0]
+                    
+                bins = np.delete(bins,bar_where)
+                bins = np.append(bins,jjj)
+                
+            bins = np.sort(bins) #sorts the indices in increasing order.
+                
+            wndw_bars = z_time[bins]
+            wndw_bars_shape = wndw_bars.shape
+                
+            bin_store_t = z_time[bins]
+                
+            # fis1 = plt.figure(figsize=(15,5))
+            # axs = fis1.add_subplot(1,1,1)
+            # axs.plot(b_time,Br)
+            # axs.vlines(wndw_bars,color='green',ymax=50,ymin=-50)
+            # plt.show()
+                
+            # breakpoint()
+                
+                
+    #----------------------- random analysis, set bars randomly --------------------------#
+
+        if atype == 'rand':
+            # wndw_bars = np.array([])
+            wndw_list = []
+            # breakpoint()
+            for jj in range(runs): #runs = number of random runs
                 i_max = len(z_time)
-                # wndw_bars = np.array(z_time[0])
-                
-                csv_savepath = str(Path('~/Desktop/Quiescent Region Connectivity/psp_regions/time_regions/').expanduser())
-                csv_savename = 'enc_'+str(enc_num)+'_quiescent_time.csv'
-                
-                bin_size = i_max/500
-                
-                bins = np.arange(501)*bin_size
-                bins[-1] = np.floor(bins[-1])-1 #makes sure the last index is correctly in indexing range.
-                bins = np.array(np.round(bins),dtype=np.int32)
-                
-                
+                # wndw_bars_i = np.array(z_time[0])
+                    
+                # csv_savepath = str(Path('~/Desktop/Quiescent Region Connectivity/psp_regions/random_regions/').expanduser())
+                # csv_savename = 'enc_'+str(enc_num)+'_quiescent_random.csv'
+                    
+                bins = np.array([0])
+                bins = np.append(bins,random.sample(range(i_max),bincount))
+                bins = np.append(bins,np.array(i_max-1))
+                    
                 for jjj in bindices:
                     bar_where = np.where((bins>=jjj[0])&(bins<=jjj[1]))
                     bar_where = bar_where[0]
-                    
+                        
                     bins = np.delete(bins,bar_where)
                     bins = np.append(bins,jjj)
-                
+                    
                 bins = np.sort(bins) #sorts the indices in increasing order.
-                
-                wndw_bars = z_time[bins]
-                wndw_bars_shape = wndw_bars.shape
-                
-                bin_store_t = z_time[bins]
-                
+                    
+                wndw_list.append(list(z_time[bins]))
+                # wndw_bars_tmp = np.array(wndw_list)
+                    
+                # wndw_bars = np.append(wndw_bars,z_time[bins], axis=0)
+                bin_store_r = z_time[bins]
+                    
                 # fis1 = plt.figure(figsize=(15,5))
                 # axs = fis1.add_subplot(1,1,1)
                 # axs.plot(b_time,Br)
                 # axs.vlines(wndw_bars,color='green',ymax=50,ymin=-50)
                 # plt.show()
-                
-                # breakpoint()
-                
-                
-        #----------------------- random analysis, set bars randomly --------------------------#
-
-            if atype == 'rand':
-                # wndw_bars = np.array([])
-                wndw_list = []
-                # breakpoint()
-                for jj in range(runs): #runs = number of random runs
-                    i_max = len(z_time)
-                    # wndw_bars_i = np.array(z_time[0])
-                    
-                    # csv_savepath = str(Path('~/Desktop/Quiescent Region Connectivity/psp_regions/random_regions/').expanduser())
-                    # csv_savename = 'enc_'+str(enc_num)+'_quiescent_random.csv'
-                    
-                    bins = np.array([0])
-                    bins = np.append(bins,random.sample(range(i_max),bincount))
-                    bins = np.append(bins,np.array(i_max-1))
-                    
-                    for jjj in bindices:
-                        bar_where = np.where((bins>=jjj[0])&(bins<=jjj[1]))
-                        bar_where = bar_where[0]
-                        
-                        bins = np.delete(bins,bar_where)
-                        bins = np.append(bins,jjj)
-                    
-                    bins = np.sort(bins) #sorts the indices in increasing order.
-                    
-                    wndw_list.append(list(z_time[bins]))
-                    # wndw_bars_tmp = np.array(wndw_list)
-                    
-                    # wndw_bars = np.append(wndw_bars,z_time[bins], axis=0)
-                    bin_store_r = z_time[bins]
-                    
-                    # fis1 = plt.figure(figsize=(15,5))
-                    # axs = fis1.add_subplot(1,1,1)
-                    # axs.plot(b_time,Br)
-                    # axs.vlines(wndw_bars,color='green',ymax=50,ymin=-50)
-                    # plt.show()
                     
                     
-                    # if jj==4:
-                    #     breakpoint()
+                # if jj==4:
+                #     breakpoint()
                     
             
                         
-                # wndw_bars_shape = wndw_bars.shape
+            # wndw_bars_shape = wndw_bars.shape
             
-            # print(wndw_bars_shape)
+        # print(wndw_bars_shape)
             
            
             
-            # if atype=='rand':
-            #     breakpoint()
+        # if atype=='rand':
+        #     breakpoint()
             
-            if atype == 'rand' and runs > 1: #this should only be used for random bars.
+        if atype == 'rand' and runs > 1: #this should only be used for random bars.
                 
-                # pos_len = 50
-                # progress = np.linspace(0,pos_len,21)
-                range_check = np.arange(10)/10*runs
-                # i=0
-                q_z_lst = []
-                q_z_add = np.zeros(len(z_time))
-                # breakpoint()
-                for kk in range(len(wndw_list)):
-                    # print(kk)
-                    wnd_strs = wndw_list[kk][0:-1]
-                    wnd_ends = wndw_list[kk][1:]
+            # pos_len = 50
+            # progress = np.linspace(0,pos_len,21)
+            range_check = np.arange(10)/10*runs
+            # i=0
+            q_z_lst = []
+            q_z_add = np.zeros(len(z_time))
+            # breakpoint()
+            for kk in range(len(wndw_list)):
+                # print(kk)
+                wnd_strs = wndw_list[kk][0:-1]
+                wnd_ends = wndw_list[kk][1:]
                     
-                    # csv_arr = np.array([])
-                    q_z_arr = np.array([])
-                    
-                    
-                    
-                    if kk in range_check:
-                        print(str(100*kk/runs)+'% Complete')
-                    
-                    # breakpoint()
-                    
-                    for iii in range(len(wnd_strs)):
-                        
-                        if iii == len(wnd_strs)-1:
-                            z_where = np.where((z_time>=wnd_strs[iii]) & (z_time<=wnd_ends[iii])) #the last bin includes the last data point
-                        else:
-                            z_where = np.where((z_time>=wnd_strs[iii]) & (z_time<wnd_ends[iii]))
-                        
-                        
-                        
-                        
-                        start_date = pys.time_string(wnd_strs[iii])
-                        end_date = pys.time_string(wnd_ends[iii])
-                        
-                        z_time_in_bin = z_time[z_where]
-                        z_in_bin = z[z_where]
-                        
-                        q_z_where = np.where((z_in_bin<0.05) | (z_in_bin>0.95))
-                        
-                        q_z_pnts = len(q_z_where[0])
-                        z_pnts = len(z_in_bin)
-                        
-                        vari = np.nanvar(z_in_bin)
-                        std = np.nanstd(z_in_bin)
-                        med_z = np.nanmedian(z_in_bin)
-                        
-                        med_z = med_z - 1/2
-                        med_z = np.sqrt(med_z**2)
-                        
-                        
-                        if z_pnts==0:
-                            q_z_frac=np.nan
-                        
-                        else:
-                            q_z_frac = q_z_pnts/z_pnts
-                        
-                        if q_z_frac < thresh:
-                            # q_z_frac = q_z_frac*0.3 #suppress values with low q/z
-                            q_z_frac = 0
-                        else:
-                            # q_z_frac = q_z_frac*2 #inflate values with high q/z
-                            q_z_frac = 1
-                        # q_z_tmp_arr = (np.ones(len(z_in_bin))*q_z_frac)/((vari+1)*(med_z+1))
-                        # q_z_tmp_arr = np.ones(len(z_in_bin))*(q_z_frac)/((std+1)*(med_z+1))
-                        
-                        q_z_tmp_arr = np.ones(len(z_in_bin))*(q_z_frac)
-                        
-                        q_z_arr = np.append(q_z_arr,q_z_tmp_arr) #create array that gives a q/z fraction for every data point.
-                        
-                        q_z_arr = q_z_arr #this line ensures that q_z_arr maintains the correct shape through the np.append. Seems redundant, but it is not.
-                        
-                        
-                        
-                    # q_z_lst.append(q_z_arr)
-                    q_z_add = q_z_add + q_z_arr
-                    if kk == 0:
-                        qual_r_one = q_z_arr
-                        
-                    if kk == 4:
-                        qual_r_five = q_z_add/5
-                # q_z_tot_arr = np.array(q_z_lst)
-                # q_z_med_arr = np.nanmedian(q_z_tot_arr,axis=0)
-                # q_z_mean_arr = np.nanmean(q_z_tot_arr,axis=0)
-                
-                qual_r_arr = q_z_add/runs #*(1/z)
-                # qual_r_arr = qual_r_arr*(1/z)
-                
-                # qual_r_arr = q_z_med_arr
-                
-                # plt.plot(q_z_mean_arr,linewidth=0.4)
-                # plt.show()
-                # plt.plot(z,linewidth=0.05)
-                # plt.show()
-                # breakpoint()
-                # print('yeet')
-                
-            #----------------------- all other analysis get run through this --------------------------#
-                    
-            else:
-                wnd_strs = wndw_bars[0:-1]
-                wnd_ends = wndw_bars[1:]
-                
-                # breakpoint()
-                
-                csv_arr = np.array([])
+                # csv_arr = np.array([])
                 q_z_arr = np.array([])
-                
-                for iii in range(len(wnd_strs)):
-                    # z_where = np.where((z_time>=wnd_strs[iii]) & (z_time<wnd_ends[iii]))
                     
+                    
+                    
+                if kk in range_check:
+                    print(str(100*kk/runs)+'% Complete')
+                    
+                # breakpoint()
+                    
+                for iii in range(len(wnd_strs)):
+                        
                     if iii == len(wnd_strs)-1:
                         z_where = np.where((z_time>=wnd_strs[iii]) & (z_time<=wnd_ends[iii])) #the last bin includes the last data point
                     else:
-                        # print(iii, atype)
                         z_where = np.where((z_time>=wnd_strs[iii]) & (z_time<wnd_ends[iii]))
-                    
+                        
+                        
+                        
+                        
                     start_date = pys.time_string(wnd_strs[iii])
                     end_date = pys.time_string(wnd_ends[iii])
-                    
+                        
                     z_time_in_bin = z_time[z_where]
                     z_in_bin = z[z_where]
-                    
-                    q_z_where = np.where((z_in_bin<0.05)|(z_in_bin>0.95))
-                    
+                        
+                    q_z_where = np.where((z_in_bin<0.05) | (z_in_bin>0.95))
+                        
                     q_z_pnts = len(q_z_where[0])
                     z_pnts = len(z_in_bin)
-                    
+                        
+                    vari = np.nanvar(z_in_bin)
+                    std = np.nanstd(z_in_bin)
+                    med_z = np.nanmedian(z_in_bin)
+                        
+                    med_z = med_z - 1/2
+                    med_z = np.sqrt(med_z**2)
+                        
+                        
                     if z_pnts==0:
                         q_z_frac=np.nan
-                        # breakpoint()
-                    
+                        
                     else:
                         q_z_frac = q_z_pnts/z_pnts
-                    
+                        
                     if q_z_frac < thresh:
-                        q_z_frac = q_z_frac*0.2 #suppress values with low q/z 
-                    
-                    q_z_tmp_arr = np.ones(len(z_in_bin))*q_z_frac
-                    
+                        # q_z_frac = q_z_frac*0.3 #suppress values with low q/z
+                        q_z_frac = 0
+                    else:
+                        # q_z_frac = q_z_frac*2 #inflate values with high q/z
+                        q_z_frac = 1
+                    # q_z_tmp_arr = (np.ones(len(z_in_bin))*q_z_frac)/((vari+1)*(med_z+1))
+                    # q_z_tmp_arr = np.ones(len(z_in_bin))*(q_z_frac)/((std+1)*(med_z+1))
+                        
+                    q_z_tmp_arr = np.ones(len(z_in_bin))*(q_z_frac)
+                        
                     q_z_arr = np.append(q_z_arr,q_z_tmp_arr) #create array that gives a q/z fraction for every data point.
+                        
+                    q_z_arr = q_z_arr #this line ensures that q_z_arr maintains the correct shape through the np.append. Seems redundant, but it is not.
+                        
+                        
+                        
+                # q_z_lst.append(q_z_arr)
+                q_z_add = q_z_add + q_z_arr
+                if kk == 0:
+                    qual_r_one = q_z_arr
+                        
+                if kk == 4:
+                    qual_r_five = q_z_add/5
+            # q_z_tot_arr = np.array(q_z_lst)
+            # q_z_med_arr = np.nanmedian(q_z_tot_arr,axis=0)
+            # q_z_mean_arr = np.nanmean(q_z_tot_arr,axis=0)
+                
+            qual_r_arr = q_z_add/runs #*(1/z)
+            # qual_r_arr = qual_r_arr*(1/z)
+                
+            # qual_r_arr = q_z_med_arr
+                
+            # plt.plot(q_z_mean_arr,linewidth=0.4)
+            # plt.show()
+            # plt.plot(z,linewidth=0.05)
+            # plt.show()
+            # breakpoint()
+            # print('yeet')
+                
+        #----------------------- all other analysis get run through this --------------------------#
                     
-                    # csv_arr_tmp = np.array([start_date,end_date,q_z_frac])
-                    # csv_arr_tmp = np.transpose(csv_arr_tmp)
+        else:
+            wnd_strs = wndw_bars[0:-1]
+            wnd_ends = wndw_bars[1:]
+                
+            # breakpoint()
+                
+            csv_arr = np.array([])
+            q_z_arr = np.array([])
+                
+            for iii in range(len(wnd_strs)):
+                # z_where = np.where((z_time>=wnd_strs[iii]) & (z_time<wnd_ends[iii]))
                     
-                    # csv_arr = np.append(csv_arr,csv_arr_tmp,axis=0)
+                if iii == len(wnd_strs)-1:
+                    z_where = np.where((z_time>=wnd_strs[iii]) & (z_time<=wnd_ends[iii])) #the last bin includes the last data point
+                else:
+                    # print(iii, atype)
+                    z_where = np.where((z_time>=wnd_strs[iii]) & (z_time<wnd_ends[iii]))
+                    
+                start_date = pys.time_string(wnd_strs[iii])
+                end_date = pys.time_string(wnd_ends[iii])
+                    
+                z_time_in_bin = z_time[z_where]
+                z_in_bin = z[z_where]
+                    
+                q_z_where = np.where((z_in_bin<0.05)|(z_in_bin>0.95))
+                    
+                q_z_pnts = len(q_z_where[0])
+                z_pnts = len(z_in_bin)
+                    
+                if z_pnts==0:
+                    q_z_frac=np.nan
+                    # breakpoint()
+                    
+                else:
+                    q_z_frac = q_z_pnts/z_pnts
+                    
+                if q_z_frac < thresh:
+                    q_z_frac = q_z_frac*0.2 #suppress values with low q/z 
+                    
+                q_z_tmp_arr = np.ones(len(z_in_bin))*q_z_frac
+                    
+                q_z_arr = np.append(q_z_arr,q_z_tmp_arr) #create array that gives a q/z fraction for every data point.
+                    
+                # csv_arr_tmp = np.array([start_date,end_date,q_z_frac])
+                # csv_arr_tmp = np.transpose(csv_arr_tmp)
+                    
+                # csv_arr = np.append(csv_arr,csv_arr_tmp,axis=0)
             
                 
-                if atype == 'time':
-                    qual_t_arr = q_z_arr
-                if atype == 'long':
-                    qual_l_arr = q_z_arr
-                if atype == 'rand':
-                    qual_r_arr = q_z_arr
+            if atype == 'time':
+                qual_t_arr = q_z_arr
+            if atype == 'long':
+                qual_l_arr = q_z_arr
+            if atype == 'rand':
+                qual_r_arr = q_z_arr
         
-        # plt.plot(z_time,qual_l_arr)
-        # plt.show()
-        # plt.plot(z_time,z)
-        # plt.show()
+    # plt.plot(z_time,qual_l_arr)
+    # plt.show()
+    # plt.plot(z_time,z)
+    # plt.show()
         
-        tplot_savename = 'Enc_'+str(enc_num)+'_quiescent_flags.cdf'
-        tplot_savepath = str(Path('~/Desktop/Quiescent Region Connectivity/psp_regions/').expanduser())
+    tplot_savename = 'Enc_'+str(enc_num)+'_quiescent_flags.cdf'
+    tplot_savepath = str(Path('~/Desktop/Quiescent Region Connectivity/psp_regions/').expanduser())
 
-        tplot_time = z_time
-        tplot_z = z
-        tplot_qual_l = qual_l_arr
-        tplot_qual_t = qual_t_arr
-        tplot_qual_r = qual_r_arr
+    tplot_time = z_time
+    tplot_z = z
+    tplot_qual_l = qual_l_arr
+    tplot_qual_t = qual_t_arr
+    tplot_qual_r = qual_r_arr
         
-        tplot_qual_r_one = qual_r_one
-        tplot_qual_r_five = qual_r_five
+    tplot_qual_r_one = qual_r_one
+    tplot_qual_r_five = qual_r_five
         
-        tplot_carr_time = carr_time
-        tplot_carr = np.array([carr_long,carr_lat])
+    tplot_carr_time = carr_time
+    tplot_carr = np.array([carr_long,carr_lat])
         
-        run_count = np.array([runs])
-        # breakpoint()
+    run_count = np.array([runs])
+    # breakpoint()
         
-        pys.store_data("z", data={'x':tplot_time, 'y':tplot_z})
+    pys.store_data("z", data={'x':tplot_time, 'y':tplot_z})
         
-        pys.store_data("B_mag",data={'x':b_time,'y':B_mag})
+    pys.store_data("B_mag",data={'x':b_time,'y':B_mag})
         
-        pys.store_data("Br", data={'x':b_time, 'y':Br})
-        # print(1)
-        pys.store_data("qual_l", data={'x':tplot_time, 'y':tplot_qual_l})
-        # print(2)
-        pys.store_data("qual_t", data={'x':tplot_time, 'y':tplot_qual_t})
-        # print(3)
-        pys.store_data("qual_r", data={'x':tplot_time, 'y':tplot_qual_r})
+    pys.store_data("Br", data={'x':b_time, 'y':Br})
+    # print(1)
+    pys.store_data("qual_l", data={'x':tplot_time, 'y':tplot_qual_l})
+    # print(2)
+    pys.store_data("qual_t", data={'x':tplot_time, 'y':tplot_qual_t})
+    # print(3)
+    pys.store_data("qual_r", data={'x':tplot_time, 'y':tplot_qual_r})
         
-        pys.store_data("qual_r_one", data={'x':tplot_time, 'y':tplot_qual_r_one})
+    pys.store_data("qual_r_one", data={'x':tplot_time, 'y':tplot_qual_r_one})
         
-        pys.store_data("qual_r_five", data={'x':tplot_time, 'y':tplot_qual_r_five})
+    pys.store_data("qual_r_five", data={'x':tplot_time, 'y':tplot_qual_r_five})
         
-        # print(4)
+    # print(4)
         
-        pys.store_data("carr_coords", data={'x':tplot_carr_time, 'y':np.transpose(tplot_carr)})
-        # print(5)
+    pys.store_data("carr_coords", data={'x':tplot_carr_time, 'y':np.transpose(tplot_carr)})
+    # print(5)
         
-        pys.store_data("bins_l",data={'x':bin_store_l, 'y':bin_store_l})
-        # print(6)
-        pys.store_data("bins_t",data={'x':bin_store_t, 'y':bin_store_t})
-        # print(7)
-        pys.store_data("bins_r_last",data={'x':bin_store_r, 'y':bin_store_r}) #stores last random bin set
-        # print(8)
-        pys.store_data("run_count",data={'x':run_count, 'y':run_count})
+    pys.store_data("bins_l",data={'x':bin_store_l, 'y':bin_store_l})
+    # print(6)
+    pys.store_data("bins_t",data={'x':bin_store_t, 'y':bin_store_t})
+    # print(7)
+    pys.store_data("bins_r_last",data={'x':bin_store_r, 'y':bin_store_r}) #stores last random bin set
+    # print(8)
+    pys.store_data("run_count",data={'x':run_count, 'y':run_count})
         
-        cdf_var_list = ["z","B_mag","Br","qual_l","qual_t","qual_r","qual_r_one","qual_r_five","carr_coords","bins_l","bins_t","bins_r_last","run_count"]
+    cdf_var_list = ["z","B_mag","Br","qual_l","qual_t","qual_r","qual_r_one","qual_r_five","carr_coords","bins_l","bins_t","bins_r_last","run_count"]
         
-        pys.tplot_save(cdf_var_list,tplot_savepath+tplot_savename) #saves the quality flags to a .cdf file
-        
-        
-        if full_run: #if you specify full run, this routine will go ahead and write results to csv.
-            quiescent_id_thresh(enc=enc_num,mode='csv')
+    pys.tplot_save(cdf_var_list,tplot_savepath+tplot_savename) #saves the quality flags to a .cdf file
         
         
-        enc_num+=1
+    if full_run: #if you specify full run, this routine will go ahead and write results to csv.
+        quiescent_id_thresh(enc=enc_num,mode='csv')
+        
+        
+
+
+def run_quiescent_id_parallel(enc='all', max_workers=12, analysis='all', mode='csv', runs=20, thresh=0.95, bincount=499, full_run=True, verbose=True):
+    """
+    Run the quiescent-region identification for multiple encounters in parallel.
+    Each encounter is processed in its own process.
+
+    Parameters
+    ----------
+    enc : 'all', 'no 13', 'no 1', int, or list of ints
+        Encounters to process. 'all' maps to encounters 1-23 (matching the
+        turbulence2 parallel-runner convention); to use the original
+        quiescent_id default range, pass a list such as list(range(1, 14)).
+    max_workers : int
+        Number of parallel processes (recommend 4-8 depending on machine and RAM).
+    analysis : str
+        Type of analysis (see quiescent_id).
+    mode : str
+        Output mode (unused; kept for compatibility).
+    runs : int
+        Number of random-analysis runs.
+    thresh : float
+        Fraction threshold used in the random/time/long analysis.
+    bincount : int
+        Number of random bins.
+    full_run : bool
+        If True, also write results to CSV via quiescent_id_thresh.
+    verbose : bool
+        Print progress and errors.
+
+    Returns
+    -------
+    dict mapping encounter number -> status ("success" or error message)
+    """
+    enc_list, _ = parse_encounter_spec(enc)
+
+    if verbose:
+        print(f"Running quiescent_id on {len(enc_list)} encounters using up to {max_workers} workers...")
+
+    results = {}
+
+    with ProcessPoolExecutor(max_workers=max_workers) as executor:
+        future_to_enc = {
+            executor.submit(_run_single_encounter_id, i, {'analysis': analysis, 'mode': mode, 'runs': runs, 'thresh': thresh, 'bincount': bincount, 'full_run': full_run}): i
+            for i in enc_list
+        }
+
+        for future in as_completed(future_to_enc):
+            enc_num = future_to_enc[future]
+            try:
+                future.result()
+                results[enc_num] = "success"
+                if verbose:
+                    print(f"  ✓ Encounter {enc_num} completed successfully")
+            except Exception as e:
+                error_msg = f"{type(e).__name__}: {str(e)}"
+                results[enc_num] = error_msg
+                if verbose:
+                    print(f"  ✗ Encounter {enc_num} failed: {error_msg}")
+                    traceback.print_exc()
+
+    if verbose:
+        n_success = sum(1 for v in results.values() if v == "success")
+        print(f"\nFinished: {n_success}/{len(enc_list)} encounters succeeded.")
+
+    return results
+
+
+def _run_single_encounter_id(enc_num, kwargs):
+    """Internal helper that runs quiescent_id_one for a single encounter.
+    This is what gets submitted to the process pool.
+    """
+    quiescent_id_one(enc_num, **kwargs)
+
         
 def quiescent_id_thresh(enc='all',kind='rand',thresh=0.5,split_num=6,mode='soloplot'):
     
@@ -1616,7 +1730,6 @@ def quiescent_calc(t0='2018-11-05',tf='2018-11-06',pickle=False): #calculates z,
     y = pos_data_arr[:,1]
     z = pos_data_arr[:,2]
     
-    R = np.sqrt(pos_data_arr[:,0]**2+pos_data_arr[:,1]**2+pos_data_arr[:,2]**2)-Rs #parker spiral source height
     R_true = np.sqrt(pos_data_arr[:,0]**2+pos_data_arr[:,1]**2+pos_data_arr[:,2]**2) #height from center of sun
     
     # carr_long_in = np.arctan(y/x)*(180/np.pi)
@@ -1697,14 +1810,15 @@ def quiescent_calc(t0='2018-11-05',tf='2018-11-06',pickle=False): #calculates z,
     
     v_r = vr_values_check
     
-    sin_theta = pos_data_arr[:,2]/R
+    # sin(colatitude) = cos(latitude) = sqrt(x^2+y^2)/r  [standard Parker spiral: tan(gamma) = Omega*r*sin(theta)/v_r]
+    sin_theta = np.sqrt(x**2+y**2)/R_true
     sin_theta_xp = np.arange(len(sin_theta))
     sin_theta_x = np.arange(mag_len)/mag_len*(len(sin_theta)-1)
     sin_theta_i = np.interp(sin_theta_x,sin_theta_xp,sin_theta)
     
-    R_xp = np.arange(len(R))
-    R_x = np.arange(mag_len)/mag_len*(len(R)-1)
-    R_i = np.interp(R_x,R_xp,R)
+    R_true_xp = np.arange(len(R_true))
+    R_true_x = np.arange(mag_len)/mag_len*(len(R_true)-1)
+    R_true_i = np.interp(R_true_x,R_true_xp,R_true)
     
     carr_xp = np.arange(len(carr_long_in))
     carr_x = np.arange(mag_len)/mag_len*(len(carr_long_in)-1)
@@ -1725,7 +1839,7 @@ def quiescent_calc(t0='2018-11-05',tf='2018-11-06',pickle=False): #calculates z,
     carr_lat = carr_lat_i
     carr_long = carr_long_i
     
-    parker_x = R_i*w/v_r*sin_theta_i
+    parker_x = R_true_i*w/v_r*sin_theta_i
     
     gamma = np.arctan(parker_x)
     

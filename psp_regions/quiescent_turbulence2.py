@@ -19,9 +19,9 @@ import astropy.constants as const
 import pyspedas.projects.psp as psp
 import pyspedas as pys
 
-from config import CONFIG
-import utils as utils
-from turbulence_utils import parse_encounter_spec, save_cross_heli_results_h5, plot_alfvenicity_comparison
+from .config import CONFIG
+from . import utils
+from .turbulence_utils import parse_encounter_spec, save_cross_heli_results_h5, plot_alfvenicity_comparison
 
 # from .config import CONFIG
 # import psp_regions.utils as utils

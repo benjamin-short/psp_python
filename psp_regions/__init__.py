@@ -7,6 +7,8 @@ Created on Tue Jun 14 08:24:05 2022
 """
 
 from .quiescent_id import quiescent_id
+from .quiescent_id import quiescent_id_one
+from .quiescent_id import run_quiescent_id_parallel
 from .quiescent_id import quiescent_id_thresh
 from .quiescent_id import quiescent_calc
 from .quiescent_id import quiescent_calc_enc

@@ -9,8 +9,8 @@ Created on Fri Feb 28 14:47:09 2025
 # from .config import CONFIG
 # from .config import enc_flt
 
-from config import CONFIG
-from config import enc_flt
+from .config import CONFIG
+from .config import enc_flt
 
 import numpy as np
 from numpy.lib.stride_tricks import sliding_window_view

@@ -7,7 +7,7 @@ import astropy.units as u
 import astropy.constants as const
 from scipy.stats import chisquare
 from datetime import datetime
-import utils as utils
+from . import utils
 
 import h5py
 import json
