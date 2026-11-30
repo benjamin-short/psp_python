@@ -194,7 +194,7 @@ def _validate_runs(runs):
 def _load_hpos():
     """Load the full-mission PSP position CDF (shared across encounters)."""
     hpos_path = CONFIG['local_data_dir']+'/fields/l1/ephem_eclipj2000/full_mission/'
-    pys.cdf_to_tplot(hpos_path+'spp_fld_l1_ephem_eclipj2000_20180812_090000_20250831_090000_v02.cdf')
+    pys.cdf_to_tplot(hpos_path+'spp_fld_l1_ephem_eclipj2000_20180812_090000_20300101_090000_v43.cdf')
     hpos = pys.get_data('position')
     return hpos[0], hpos[1]
 
@@ -1265,7 +1265,7 @@ def quiescent_prop_enc(enc='all', plot=True):
         enc_arr = [enc_flt[enc]]
     
     hpos_path = CONFIG['local_data_dir']+'/fields/l1/ephem_eclipj2000/full_mission/'
-    pys.cdf_to_tplot(hpos_path+'spp_fld_l1_ephem_eclipj2000_20180812_090000_20250831_090000_v02.cdf')
+    pys.cdf_to_tplot(hpos_path+'spp_fld_l1_ephem_eclipj2000_20180812_090000_20300101_090000_v43.cdf')
     hpos = pys.get_data('position')
     
     hpos_time_arr = hpos[0]
@@ -1878,7 +1878,7 @@ def quiescent_calc_enc(enc_num,enc_radius=60,save=False):
     
     hpos_path = CONFIG['local_data_dir']+'/fields/l1/ephem_eclipj2000/full_mission/'
     #print(hpos_path)
-    pys.cdf_to_tplot(hpos_path+'spp_fld_l1_ephem_eclipj2000_20180812_090000_20250831_090000_v02.cdf')
+    pys.cdf_to_tplot(hpos_path+'spp_fld_l1_ephem_eclipj2000_20180812_090000_20300101_090000_v43.cdf')
     #print(pys.tplot_names())
     hpos = pys.get_data('position')
     
@@ -1981,7 +1981,7 @@ def quiescent_plot(t0='2018-11-04',tf='2018-11-05',enc=None,enc_radius=75,title=
         
         hpos_path = CONFIG['local_data_dir']+'/fields/l1/ephem_eclipj2000/full_mission/'
         #print(hpos_path)
-        pys.cdf_to_tplot(hpos_path+'spp_fld_l1_ephem_eclipj2000_20180812_090000_20250831_090000_v02.cdf')
+        pys.cdf_to_tplot(hpos_path+'spp_fld_l1_ephem_eclipj2000_20180812_090000_20300101_090000_v43.cdf')
         #print(pys.tplot_names())
         hpos = pys.get_data('position')
         
@@ -2402,7 +2402,7 @@ def quiescent_enc_plot(save=True,enc_save=True,other_comp=False):
     hpos_path = CONFIG['local_data_dir']+'/fields/l1/ephem_eclipj2000/full_mission/'
     #print(hpos_path)
     
-    pys.cdf_to_tplot(hpos_path+'spp_fld_l1_ephem_eclipj2000_20180812_090000_20250831_090000_v02.cdf')
+    pys.cdf_to_tplot(hpos_path+'spp_fld_l1_ephem_eclipj2000_20180812_090000_20300101_090000_v43.cdf')
     #print(pys.tplot_names())
     hpos = pys.get_data('position')
     
@@ -2496,7 +2496,7 @@ def SPAN_FOV(enc=1,enc_radius=45,plot=False, store=False):
         
         hpos_path = CONFIG['local_data_dir']+'/fields/l1/ephem_eclipj2000/full_mission/'
         #print(hpos_path)
-        pys.cdf_to_tplot(hpos_path+'spp_fld_l1_ephem_eclipj2000_20180812_090000_20250831_090000_v02.cdf')
+        pys.cdf_to_tplot(hpos_path+'spp_fld_l1_ephem_eclipj2000_20180812_090000_20300101_090000_v43.cdf')
         #print(pys.tplot_names())
         hpos = pys.get_data('position')
         
@@ -2748,7 +2748,7 @@ def SPAN_SPC_QTN(enc=6,enc_radius=60,plot=False, store=False):
         
         hpos_path = CONFIG['local_data_dir']+'/fields/l1/ephem_eclipj2000/full_mission/'
         #print(hpos_path)
-        pys.cdf_to_tplot(hpos_path+'spp_fld_l1_ephem_eclipj2000_20180812_090000_20250831_090000_v02.cdf')
+        pys.cdf_to_tplot(hpos_path+'spp_fld_l1_ephem_eclipj2000_20180812_090000_20300101_090000_v43.cdf')
         #print(pys.tplot_names())
         hpos = pys.get_data('position')
         
@@ -3059,7 +3059,7 @@ def total_time_check(enc_radius=65):
     hpos_path = CONFIG['local_data_dir']+'/fields/l1/ephem_eclipj2000/full_mission/'
     #print(hpos_path)
     
-    pys.cdf_to_tplot(hpos_path+'spp_fld_l1_ephem_eclipj2000_20180812_090000_20250831_090000_v02.cdf')
+    pys.cdf_to_tplot(hpos_path+'spp_fld_l1_ephem_eclipj2000_20180812_090000_20300101_090000_v43.cdf')
     #print(pys.tplot_names())
     hpos = pys.get_data('position')
     
