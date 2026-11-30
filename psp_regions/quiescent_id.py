@@ -144,23 +144,24 @@ def group_zeros(array):
     return groups
 
 def assign_closest_index(arr_one, arr_two):
-    # Sort arr_one for binary search
+    # Vectorized nearest-index assignment via searchsorted.
+    # Returns indices into the sorted arr_two (same contract as before).
+    # O(n log m) instead of the previous O(n * m) python loop.
     sorted_arr_two = np.sort(arr_two)
 
-    # Initialize an empty array to store assigned values
-    assigned_index = np.empty_like(arr_one,dtype=int)
+    if len(sorted_arr_two) == 0:
+        return np.empty_like(arr_one, dtype=int)
 
-    # Iterate over each value in arr_one
-    for i, val in enumerate(arr_one):
-        # Find the index of the closest value in arr_two using binary search
-        closest_index = np.abs(sorted_arr_two - val).argmin()
-        
-        if i%55000==0:
-            print(round(i*100/len(arr_one)),'%')
-        # Assign the closest index from arr_one to arr_two
-        assigned_index[i] = closest_index
+    idx = np.searchsorted(sorted_arr_two, arr_one)
+    idx = np.clip(idx, 0, len(sorted_arr_two) - 1)
 
-    return assigned_index
+    left = np.clip(idx - 1, 0, len(sorted_arr_two) - 1)
+    left_dist = np.abs(sorted_arr_two[left] - arr_one)
+    right_dist = np.abs(sorted_arr_two[idx] - arr_one)
+
+    # match the original argmin behavior: left index wins ties
+    use_left = left_dist <= right_dist
+    return np.where(use_left, left, idx)
 
 def assign_closest_index_vec(arr_one, arr_two):
     # Calculate the absolute differences between each element of arr1 and arr2
@@ -535,56 +536,65 @@ def quiescent_id_one(enc_num, analysis='all', mode='csv', runs=20, thresh=0.95, 
             q_z_lst = []
             q_z_add = np.zeros(len(z_time))
             # breakpoint()
+            # z_time is sorted (chronological) in the pipeline; fall back to the
+            # slow per-bin search if it is not.
+            z_time_sorted = len(z_time) > 1 and np.all(np.diff(z_time) >= 0)
             for kk in range(len(wndw_list)):
                 # print(kk)
                 wnd_strs = wndw_list[kk][0:-1]
                 wnd_ends = wndw_list[kk][1:]
-                    
+
                 # csv_arr = np.array([])
-                q_z_arr = np.array([])
-                    
-                    
-                    
+                # pre-allocated output: the bins partition [0, len(z_time)), so
+                # slices cover the whole array. No np.append over growing arrays.
+                q_z_arr = np.full(len(z_time), np.nan) if z_time_sorted else np.array([])
+
                 if kk in range_check:
                     print(str(100*kk/runs)+'% Complete')
-                    
+
+                if z_time_sorted:
+                    s_idx = np.searchsorted(z_time, wnd_strs, side='left')
+                    e_idx = np.searchsorted(z_time, wnd_ends, side='left')
+                    # the last bin includes the last data point (<=)
+                    e_idx[-1] = np.searchsorted(z_time, wnd_ends[-1], side='right')
+
                 # breakpoint()
-                    
+
                 for iii in range(len(wnd_strs)):
-                        
-                    if iii == len(wnd_strs)-1:
-                        z_where = np.where((z_time>=wnd_strs[iii]) & (z_time<=wnd_ends[iii])) #the last bin includes the last data point
+
+                    if z_time_sorted:
+                        s = s_idx[iii]
+                        e = e_idx[iii]
+                        z_in_bin = z[s:e]
                     else:
-                        z_where = np.where((z_time>=wnd_strs[iii]) & (z_time<wnd_ends[iii]))
-                        
-                        
-                        
-                        
+                        if iii == len(wnd_strs)-1:
+                            z_where = np.where((z_time>=wnd_strs[iii]) & (z_time<=wnd_ends[iii])) #the last bin includes the last data point
+                        else:
+                            z_where = np.where((z_time>=wnd_strs[iii]) & (z_time<wnd_ends[iii]))
+                        z_in_bin = z[z_where]
+
                     start_date = pys.time_string(wnd_strs[iii])
                     end_date = pys.time_string(wnd_ends[iii])
-                        
-                    z_time_in_bin = z_time[z_where]
-                    z_in_bin = z[z_where]
-                        
+
                     q_z_where = np.where((z_in_bin<0.05) | (z_in_bin>0.95))
-                        
+
                     q_z_pnts = len(q_z_where[0])
                     z_pnts = len(z_in_bin)
-                        
+
                     vari = np.nanvar(z_in_bin)
                     std = np.nanstd(z_in_bin)
                     med_z = np.nanmedian(z_in_bin)
-                        
+
                     med_z = med_z - 1/2
                     med_z = np.sqrt(med_z**2)
-                        
-                        
+
+
                     if z_pnts==0:
                         q_z_frac=np.nan
-                        
+
                     else:
                         q_z_frac = q_z_pnts/z_pnts
-                        
+
                     if q_z_frac < thresh:
                         # q_z_frac = q_z_frac*0.3 #suppress values with low q/z
                         q_z_frac = 0
@@ -593,15 +603,15 @@ def quiescent_id_one(enc_num, analysis='all', mode='csv', runs=20, thresh=0.95, 
                         q_z_frac = 1
                     # q_z_tmp_arr = (np.ones(len(z_in_bin))*q_z_frac)/((vari+1)*(med_z+1))
                     # q_z_tmp_arr = np.ones(len(z_in_bin))*(q_z_frac)/((std+1)*(med_z+1))
-                        
-                    q_z_tmp_arr = np.ones(len(z_in_bin))*(q_z_frac)
-                        
-                    q_z_arr = np.append(q_z_arr,q_z_tmp_arr) #create array that gives a q/z fraction for every data point.
-                        
+
+                    if z_time_sorted:
+                        q_z_arr[s:e] = q_z_frac
+                    else:
+                        q_z_tmp_arr = np.ones(len(z_in_bin))*(q_z_frac)
+                        q_z_arr = np.append(q_z_arr,q_z_tmp_arr) #create array that gives a q/z fraction for every data point.
+
                     q_z_arr = q_z_arr #this line ensures that q_z_arr maintains the correct shape through the np.append. Seems redundant, but it is not.
-                        
-                        
-                        
+
                 # q_z_lst.append(q_z_arr)
                 q_z_add = q_z_add + q_z_arr
                 if kk == 0:
