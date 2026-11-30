@@ -6,8 +6,11 @@ Created on Fri Feb 28 14:47:09 2025
 @author: besh2109
 """
 
-from .config import CONFIG
-from .config import enc_flt
+# from .config import CONFIG
+# from .config import enc_flt
+
+from config import CONFIG
+from config import enc_flt
 
 import numpy as np
 from numpy.lib.stride_tricks import sliding_window_view
@@ -562,8 +565,137 @@ def sliding_average_time(data, time, window_time, overlap_percentage=0.5, unit='
         'averages': np.array(averages),
         'center_indices': np.array(center_indices),
         'window_centers': np.array(window_centers),
-        'window_starts': np.array(window_starts),   # ← New
-        'window_ends': np.array(window_ends)        # ← New
+        'window_starts': np.array(window_starts),   
+        'window_ends': np.array(window_ends)        
+    }
+
+
+def compute_window_averages(data_arr, time_arr,window_size,unit="s"):
+    
+    """
+    Compute non-overlapping windowed averages of data_arr over fixed-duration time windows.
+
+    Windows are defined starting from time_arr[0], with contiguous non-overlapping intervals 
+    of length = window_size (converted to seconds per 'unit'). 
+    Bins with no points are skipped. NaNs in data are ignored in averages (np.nanmean).
+
+    The returned indices allow you to recover:
+      - Window data span: time_arr["left_edge_indices"] to time_arr["right_edge_indices"]
+      - Representative center time for each window: time_arr["center_indices"]
+        (chosen as the sample in the window closest in time to the bin's temporal midpoint)
+
+    Parameters
+    ----------
+    time_arr : array-like, 1D
+        Times in seconds since 1970-01-01 (Unix time). Must be monotonically non-decreasing.
+    data_arr : array-like, 1D
+        Data values corresponding to time_arr. Same length. May contain NaNs.
+    window_size : float
+        Numeric size of the averaging window.
+    unit : {'seconds', 'minutes', 'hours'}
+        Unit for window_size. Also accepts common abbreviations ('s','min','hr', etc.).
+
+    Returns
+    -------
+    dict
+        A dictionary with the following keys (all values are 1D numpy arrays):
+
+        "averages" : np.ndarray
+            Window-averaged values (one per valid window).
+        "left_edge_indices" : np.ndarray (dtype=int)
+            For each window: index of the first data point belonging to it.
+        "right_edge_indices" : np.ndarray (dtype=int)
+            For each window: index of the last data point belonging to it.
+        "center_indices" : np.ndarray (dtype=int)
+            For each window: index (into original arrays) of the point whose time 
+            is closest to the center time of that window.
+    """
+    time_arr = np.asarray(time_arr, dtype=float)
+    data_arr = np.asarray(data_arr, dtype=float)
+
+    if time_arr.ndim != 1 or data_arr.ndim != 1:
+        raise ValueError("time_arr and data_arr must be 1-dimensional")
+    if len(time_arr) != len(data_arr):
+        raise ValueError("time_arr and data_arr must have the same length")
+    if len(time_arr) == 0:
+        empty = np.array([], dtype=int)
+        return {
+            "averages": np.array([]),
+            "left_edge_indices": empty,
+            "right_edge_indices": empty,
+            "center_indices": empty
+        }
+
+    # Verify monotonicity (allow tiny negative diffs from float precision)
+    if not np.all(np.diff(time_arr) >= -1e-9):
+        raise ValueError(
+            "time_arr must be monotonically non-decreasing. "
+            "Sort your data (e.g. with np.argsort) before calling this function."
+        )
+
+    # Convert window_size to seconds
+    unit_l = unit.lower().strip()
+    if unit_l in ("s", "sec", "second", "seconds"):
+        window_sec = float(window_size)
+    elif unit_l in ("m", "min", "minute", "minutes"):
+        window_sec = float(window_size) * 60.0
+    elif unit_l in ("h", "hr", "hour", "hours"):
+        window_sec = float(window_size) * 3600.0
+    else:
+        raise ValueError("unit must be one of: 'seconds', 'minutes', 'hours' (or abbreviations)")
+
+    if window_sec <= 0:
+        raise ValueError("window_size must be positive after unit conversion")
+
+    t_start = time_arr[0]
+    bin_ids = np.floor((time_arr - t_start) / window_sec).astype(int)
+    unique_bins = np.unique(bin_ids)
+
+    averages_list = []
+    left_list = []
+    right_list = []
+    center_list = []
+
+    for b in unique_bins:
+        mask = (bin_ids == b)
+        idx = np.flatnonzero(mask)
+        if len(idx) == 0:
+            continue
+
+        # Average (ignore NaNs)
+        avg = np.nanmean(data_arr[idx])
+        # avg = np.nanmedian(data_arr[idx])
+
+        # Ideal center time of this bin/window
+        bin_center_time = t_start + (b + 0.5) * window_sec
+
+        # Among points in this window, pick the one closest in time to bin_center_time
+        times_in_bin = time_arr[idx]
+        closest_rel_idx = np.argmin(np.abs(times_in_bin - bin_center_time))
+        center_idx = idx[closest_rel_idx]
+
+        left_idx = idx[0]
+        right_idx = idx[-1]
+
+        averages_list.append(avg)
+        left_list.append(left_idx)
+        right_list.append(right_idx)
+        center_list.append(center_idx)
+
+    if not averages_list:
+        empty = np.array([], dtype=int)
+        return {
+            "averages": np.array([]),
+            "left_edge_indices": empty,
+            "right_edge_indices": empty,
+            "center_indices": empty
+        }
+
+    return {
+        "averages": np.array(averages_list),
+        "left_edge_indices": np.array(left_list, dtype=int),
+        "right_edge_indices": np.array(right_list, dtype=int),
+        "center_indices": np.array(center_list, dtype=int)
     }
 
 
@@ -703,6 +835,7 @@ def encounter_dates(enc,rlim):
     
     Rs_km = 6.957e5*u.km #solar radius in km  
     
+    # breakpoint()
     hpos_path = CONFIG['local_data_dir']+'/fields/l1/ephem_eclipj2000/full_mission/' #historical position
     pys.cdf_to_tplot(hpos_path+'spp_fld_l1_ephem_eclipj2000_20180812_090000_20250831_090000_v42.cdf')
     hpos = pys.get_data('position')
@@ -1107,9 +1240,6 @@ def calc_elsasser_variables(v, B, signB):
         Magnetic field vector(s) in Alfven units. Must have the same shape as `v`.
     signB : array-like
         sign of the global magnetic field.
-    mu0 : float, optional
-        Magnetic permeability of free space (SI units). Default is 4π × 10^{-7} H/m.
-        Set to 1 (or 4π) for normalized/code units.
 
     Returns
     -------
@@ -1123,7 +1253,6 @@ def calc_elsasser_variables(v, B, signB):
     >>> import numpy as np
     >>> v = np.array([100.0, 0.0, 0.0])   # velocity (e.g., km/s)
     >>> B = np.array([10.0, 0.0, 0.0])    # magnetic field (e.g., nT)
-    >>> rho = 1e-21                        # mass density (kg/m³)
     >>> z_plus, z_minus = calculate_elsasser_variables(v, B, rho)
     >>> print(z_plus.shape)
     (3,)
@@ -1131,7 +1260,6 @@ def calc_elsasser_variables(v, B, signB):
     # Convert inputs to numpy arrays (ensures float dtype for calculations)
     v = np.asarray(v, dtype=float)
     B = np.asarray(B, dtype=float)
-    # rho = np.asarray(rho, dtype=float)
 
     # Validate shapes
     if v.shape != B.shape:

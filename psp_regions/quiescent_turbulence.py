@@ -377,9 +377,10 @@ def delb_b(enc='all',enc_radius=65,save=False):
     
     plt.show()
 
-def norm_cross_heli(enc='all',trange=None,rlim=35,tau=30,overlap=0.5,tau_unit='min',increments=30,save=True, quiescent=False, general=True):
+def norm_cross_heli(enc='all',trange=None,rlim=35,tau=30,overlap=0.5,tau_unit='min',win = 60 * 60,save=True, quiescent=False, general=True):
    
-    
+    win = win #seconds 
+   
     if trange != None: #trange for if we want to look at individual segments of data. Leaving this as None will allow for statistical checks.
        
        t0 = trange[0]
@@ -508,28 +509,15 @@ def norm_cross_heli(enc='all',trange=None,rlim=35,tau=30,overlap=0.5,tau_unit='m
         V_vec = np.array([Vr_down,Vt_down,Vn_down]).T #rebuild the full 3d vector for V, to be fed into the Elsasser variable calculation
         
         
-        Vr_down_slide = utils.rolling_median_time(Vr_down,vel_time,30*60,unit='s')
-        Vt_down_slide = utils.rolling_median_time(Vt_down,vel_time,30*60,unit='s')
-        Vn_down_slide = utils.rolling_median_time(Vn_down,vel_time,30*60,unit='s')
+        Vr_down_slide = utils.rolling_median_time(Vr_down,vel_time,win,unit='s')
+        Vt_down_slide = utils.rolling_median_time(Vt_down,vel_time,win,unit='s')
+        Vn_down_slide = utils.rolling_median_time(Vn_down,vel_time,win,unit='s')
         
         Vr_fluc = Vr_down - Vr_down_slide
         Vt_fluc = Vt_down - Vt_down_slide
         Vn_fluc = Vn_down - Vn_down_slide
         
         V_vec_fluc = np.array([Vr_fluc,Vt_fluc,Vn_fluc]).T #average over a 30 minute median
-        
-        # V_mag_slide = utils.rolling_median_time(V_mag_spi,vel_time,30*60,unit='s') #using 30 minute rolling windows, should output an array of same length as the input.
-        
-        # V_mag_slide = utils.sliding_average_time(V_mag_spi,vel_time,30*60, overlap_percentage=0,unit='s')
-        
-
-        # V_vec_fluc = (V_vec.T-B_mag_slide).T
-        
-        # breakpoint()
-        
-        
-        
-        
         
         psp.fields(trange=[t0,tf],datatype='mag_RTN_4_Sa_per_Cyc',level='l2',username=fields_id,password=fields_pass,last_version=True,time_clip=True)
         mag_data = pys.get_data('psp_fld_l2_mag_RTN_4_Sa_per_Cyc')
@@ -560,10 +548,9 @@ def norm_cross_heli(enc='all',trange=None,rlim=35,tau=30,overlap=0.5,tau_unit='m
         
         B_vec = np.array([Br_down,Bt_down,Bn_down]).T #using the vector without changing to alfven units
         
-        
-        Br_down_slide = utils.rolling_median_time(Br_down,vel_time,30*60,unit='s')
-        Bt_down_slide = utils.rolling_median_time(Bt_down,vel_time,30*60,unit='s')
-        Bn_down_slide = utils.rolling_median_time(Bn_down,vel_time,30*60,unit='s')
+        Br_down_slide = utils.rolling_median_time(Br_down,vel_time,win,unit='s')
+        Bt_down_slide = utils.rolling_median_time(Bt_down,vel_time,win,unit='s')
+        Bn_down_slide = utils.rolling_median_time(Bn_down,vel_time,win,unit='s')
         
         Br_fluc = Br_down - Br_down_slide
         Bt_fluc = Bt_down - Bt_down_slide
@@ -572,13 +559,9 @@ def norm_cross_heli(enc='all',trange=None,rlim=35,tau=30,overlap=0.5,tau_unit='m
         B_vec_fluc = np.array([Br_fluc,Bt_fluc,Bn_fluc]).T
         
         B_mag_down = np.sqrt(Br_down**2+Bt_down**2+Bn_down**2)
-        # B_vec_fluc = (B_vec.T/B_mag_down).T
         
-        Br_slide = utils.rolling_median_time(Br_down,vel_time,30*60,unit='s') #using 30 minute windows.
-        # B_mag_slide = utils.rolling_median(B_mag_down,500) #using 30 minute windows.
-        
-        # B_vec_fluc = (B_vec.T/B_mag_slide).T
-        
+        Br_slide = utils.rolling_median_time(Br_down,vel_time,win,unit='s') #using 30 minute windows.
+
         Br_sign = np.sign(Br_slide)
         Br_sign_for_z = np.array([Br_sign,Br_sign,Br_sign]).T #create a 3 component vector the same shape as 
         
@@ -590,113 +573,119 @@ def norm_cross_heli(enc='all',trange=None,rlim=35,tau=30,overlap=0.5,tau_unit='m
         
         B_Va_vec_fluc = np.array([Br_Va_fluc,Bt_Va_fluc,Bn_Va_fluc]).T #vector of the fluctuations
         
-        # B_Va_mag_slide = utils.rolling_median(B_Va,500)
-
-        # B_Va_vec_fluc = (B_Va_vec.T/B_Va_mag_slide).T #we need the fluctuations
-        
-        # breakpoint()
-        
-        
         #--------------- Elsasser Variables -----------------#
+        # ============================================================
+        # 1. RAW / CONTINUOUS QUANTITIES (for diagnostics only)
+        # ============================================================
         
-        # vdotb_raw = np.sum(V_vec*B_vec,axis=1)
+        z_plus, z_min = utils.calc_elsasser_variables(V_vec_fluc, B_Va_vec_fluc, Br_sign_for_z)
         
-        # z_plus,z_min = utils.calc_elsasser_variables(V_vec,B_Va_vec,Br_sign_for_z)
+        z_dot = np.sum(z_plus * z_min, axis=1) # numerator for residual energy
+        
+        z_plus_abs = np.sqrt(np.abs(np.sum(z_plus**2, axis=1)))
+        z_min_abs  = np.sqrt(np.abs(np.sum(z_min**2, axis=1)))
+        
+        E_plus_raw = z_plus_abs**2
+        E_min_raw  = z_min_abs**2
+        
+        cross_numerator_raw = E_plus_raw - E_min_raw          # = 4 (v · b_va)
+        cross_denom_raw     = E_plus_raw + E_min_raw          # = 2 (v^2 + b_va^2)
+        
+        vdotb_raw = np.sum(V_vec_fluc * B_vec_fluc, axis=1)
+        vdotbva_raw = np.sum(V_vec_fluc * B_Va_vec_fluc, axis=1) # = (E_plus - E_min)/4
+        v2_plus_b2 = np.sum(V_vec_fluc * V_vec_fluc, axis=1) + np.sum(B_Va_vec_fluc * B_Va_vec_fluc, axis=1) # = (E_plus + E_min)/2
         
         
-        vdotb_raw = np.sum(V_vec_fluc*B_vec_fluc,axis=1)
+        # Continuous versions (instantaneous) — use only for diagnostics
+        sigma_c = np.abs(-cross_numerator_raw / cross_denom_raw)
+        sigma_r = 2 * z_dot / cross_denom_raw
         
-        z_plus,z_min = utils.calc_elsasser_variables(V_vec_fluc,B_Va_vec_fluc,Br_sign_for_z)
+        V_fluc_mag   = np.linalg.norm(V_vec_fluc,    axis=1)
+        B_fluc_mag    = np.linalg.norm(B_vec_fluc,    axis=1) # NOT in Alfven units
+        B_Va_fluc_mag = np.linalg.norm(B_Va_vec_fluc, axis=1)
         
-        z_plus_abs = np.sqrt(z_plus[:,0]**2+z_plus[:,1]**2+z_plus[:,2]**2)
-        z_min_abs = np.sqrt(z_min[:,0]**2+z_min[:,1]**2+z_min[:,2]**2)
+        rho_vb_cont = np.abs(cross_numerator_raw / 4) / (V_fluc_mag * B_Va_fluc_mag)
         
-        z_plus_dot_z_min = np.sum(z_plus * z_min, axis=1) # needed for the residual energy. z+*z-
+        # ============================================================
+        # 2. TIME-AVERAGED QUANTITIES
+        # ============================================================
         
-        E_plus = np.abs(z_plus_abs**2)
-        E_min = np.abs(z_min_abs**2)
+        if trange is not None: #only plots if we specify a trange
+            time_dt = pd.to_datetime(dens_time, unit='s')
         
-        cross_numerator = z_plus_abs**2-z_min_abs**2 #equivalent 
-        cross_denom = z_plus_abs**2+z_min_abs**2
-        
-        cont_cross_helicity = -cross_numerator/cross_denom #continuous cross helicity, only to be used for diagnostics
-        
-        # rho_vb = (cross_numerator/4)/(V_mag_spi*B_Va) #chen shi's 2022 measure of alfvenicity, or rho = u*v/|u||v|, again continuous so we should only use this line for diagnostics
-        
-        V_fluc_norm = np.linalg.norm(V_vec_fluc, axis=1)
-        B_fluc_norm = np.linalg.norm(B_vec_fluc, axis=1)
-        B_Va_fluc_norm = np.linalg.norm(B_Va_vec_fluc,axis=1)
-        
-        rho_vb = vdotb_raw/(V_fluc_norm*B_fluc_norm) #chen shi's 2022 measure of alfvenicity, or rho = u*v/|u||v|, again continuous so we should only use this line for diagnostics
-
-        # pys.del_data()
-        
-        if trange != None:
+            # ------------------------------------------------------------
+            # Ervin et al. (2024) "Compositional Metrics" paper
+            # 20-minute non-overlapping windows
+            # ------------------------------------------------------------
             
-            # Convert unix epoch seconds to datetime for nice plotting
-            time_dt = pd.to_datetime(dens_time, unit='s')   # assuming trange is your time array in unix seconds
+            E_plus_av = utils.compute_window_averages(E_plus_raw, dens_time, win, unit='s')
+            E_min_av = utils.compute_window_averages(E_min_raw, dens_time, win, unit='s')    
+        
+            time_av = time_dt[E_plus_av['center_indices'].astype(int)]
+        
+            cross_numerator_av = E_plus_av['averages'] - E_min_av['averages']
+            cross_denom_av     = E_plus_av['averages'] + E_min_av['averages']
+        
+            sigma_c_av = -cross_numerator_av / cross_denom_av          # Ervin σ_C
             
-            z_plus_sqrd_av = utils.sliding_average_time(z_plus_abs**2,dens_time,30*60,overlap_percentage=0,unit='s')
-            z_min_sqrd_av = utils.sliding_average_time(z_min_abs**2,dens_time,30*60,overlap_percentage=0,unit='s')
+            # ------------------------------------------------------------
+            # Chen Shi Alfvénicity (ρ_VB)
+            # ------------------------------------------------------------
             
-            V_mag_B_mag_av = utils.sliding_average_time(V_fluc_norm*B_fluc_norm,dens_time,30*60,overlap_percentage=0,unit='s')
-            # B_mag_av, time_indices_B = utils.sliding_average_time(B_fluc_norm,dens_time,30*60,overlap_percentage=0,unit='s')
-            B_Va_mag_av = utils.sliding_average_time(B_Va_fluc_norm,dens_time,30*60,overlap_percentage=0,unit='s')
-            vdotb_av= utils.sliding_average_time(vdotb_raw,dens_time,30*60,overlap_percentage=0,unit='s')
-            
-            time_av = time_dt[z_plus_sqrd_av['center_indices']]
-            
-            cross_numerator_av = z_plus_sqrd_av['averages']-z_min_sqrd_av['averages'] #equivalent to 4(u*b)
-            cross_denom_av = z_plus_sqrd_av['averages']+z_min_sqrd_av['averages']
-            
-            cross_heli_av = -cross_numerator_av/cross_denom_av
-            
-            rho_vb_av = vdotb_av['averages']/(V_mag_B_mag_av['averages'])
-            
-            
-            #-----------------------create plots-----------------------------#
-            
-            
-            # Create the figure with multiple subplots
+            vdotb_av       = utils.sliding_average_time(vdotb_raw,dens_time, win,overlap_percentage=0, unit='s')
+            V_B_mag_av     = utils.sliding_average_time(V_fluc_mag * B_Va_fluc_mag,dens_time, win, overlap_percentage=0, unit='s')
+        
+            rho_vb_av = np.abs(vdotb_av['averages'] / V_B_mag_av['averages'])
+        
+            # ============================================================
+            # 3. PLOTTING — Our Measure vs Tamar's Measure
+            # ============================================================
+        
             fig, axs = plt.subplots(3, 1, figsize=(18, 14), sharex=True)
-            fig.suptitle("Our Measure vs Tamar's Measure of Alfvénicity", fontsize=16, fontweight='bold')
-            
-            # Plot 1: z+ and z- magnitudes
-            axs[0].plot(time_dt, Br_down, label='Br', color='tab:blue', lw=1)
-            axs[0].plot(time_dt, B_mag_down,label='|B|', color='black', lw=1)
-            axs[0].set_ylabel(r'Magnetic Field Vector',fontsize=26)
-            axs[0].legend(loc='upper right',fontsize=20)
+            fig.suptitle("Comparison of Alfvénicity Metrics\n"
+                         "Ervin 2024 (20-min averaged energies) vs Chen/Shi-style",
+                         fontsize=16, fontweight='bold')
+        
+            # Panel 0: Magnetic field
+            axs[0].plot(time_dt, Br_down,     label=r'$B_r$', color='tab:blue', lw=1)
+            axs[0].plot(time_dt, B_mag_down,  label=r'$|B|$', color='black',   lw=1)
+            axs[0].set_ylabel('Magnetic Field', fontsize=22)
+            axs[0].legend(loc='upper right', fontsize=16)
             axs[0].grid(True, alpha=0.3)
-            
-            # Plot 3: Residual energy / cross helicity
-            axs[1].plot(time_dt, cont_cross_helicity, 
-                        label='Continuous Cross Helicity\n$(|z^+|^2 - |z^-|^2)/(|z^+|^2 + |z^-|^2)$', 
-                        color='tab:purple', lw=1)
-            axs[1].plot(time_av,cross_heli_av,label='30 minute average',color='tab:red',marker='^')
-            
-            axs[1].set_ylabel(r'Cross Helicity $\sigma_c$',fontsize=26)
+        
+            # Panel 1: Cross helicity (Ervin 2024 style)
+            axs[1].plot(time_dt, sigma_c,
+                        label=r'Continuous $\sigma_c$ (diagnostic)',
+                        color='tab:purple', lw=0.8, alpha=0.7)
+            axs[1].plot(time_av, sigma_c_av,
+                        label=r'Ervin 2024: 20-min avg on $E^\pm$   $\sigma_C = \frac{\langle E^+ \rangle - \langle E^- \rangle}{\langle E^+ \rangle + \langle E^- \rangle}$',
+                        color='tab:red', marker='^', markersize=4, lw=1.5)
+            axs[1].set_ylabel(r'Cross Helicity $\sigma_C$', fontsize=22)
             axs[1].set_ylim(0, 1.05)
-            axs[1].legend(loc='lower right',fontsize=20)
+            axs[1].legend(loc='lower right', fontsize=14)
             axs[1].grid(True, alpha=0.3)
-            
-            # Plot 4: Alfvénicity (Chen et al. 2022 style)
-            axs[2].plot(time_dt, rho_vb, 
-                        label=r'$\rho_{VB} = \frac{\vec{V}\cdot\vec{B}}{|V||B|}$', 
-                        color='tab:orange', lw=1)
-            axs[2].plot(time_av,rho_vb_av,label='30 minute average',color='tab:blue',marker='^')
-            axs[2].set_ylabel(r'Alfvénicity $\rho_{VB}$',fontsize=26)
+            axs[1].axhline(0, color='gray', linestyle='--', lw=0.8)
+        
+            # Panel 2: ρ_VB (Chen/Shi-style)
+            axs[2].plot(time_dt, rho_vb_cont,
+                        label=r'Continuous $\rho_{VB}$ (diagnostic)',
+                        color='tab:orange', lw=0.8, alpha=0.7)
+            axs[2].plot(time_av, rho_vb_av,
+                        label=r'Chen/Shi-style: $\rho_{VB} = \frac{\langle \mathbf{v}\cdot\mathbf{b} \rangle}{\langle |v| |b| \rangle}$ (20-min avg)',
+                        color='tab:blue', marker='^', markersize=4, lw=1.5)
+            axs[2].set_ylabel(r'Alfvénicity $\rho_{VB}$', fontsize=22)
             axs[2].set_ylim(0, 1.05)
-            axs[2].legend(loc='lower right',fontsize=20)
+            axs[2].legend(loc='lower right', fontsize=14)
             axs[2].grid(True, alpha=0.3)
-            
+        
             # Final formatting
-            axs[2].set_xlabel('Time',fontsize=26)
+            axs[2].set_xlabel('Time', fontsize=22)
             for ax in axs:
-                ax.tick_params(axis='x', rotation=30,labelsize=26)
-            
-            plt.tight_layout(rect=[0, 0, 1, 0.96])  # adjust for suptitle
+                ax.tick_params(axis='x', rotation=30, labelsize=16)
+                ax.tick_params(axis='y', labelsize=16)
+        
+            plt.tight_layout(rect=[0, 0, 1, 0.95])
             plt.show()
-            
                     
         breakpoint()
 
@@ -704,7 +693,7 @@ def norm_cross_heli(enc='all',trange=None,rlim=35,tau=30,overlap=0.5,tau_unit='m
         if quiescent:
             #----------------------Organizing CSVs for in Data-------------------------#
             
-            csv_path = str(Path('~Desktop/Quiescent Region Connectivity/psp_regions/region_data/').expanduser())
+            csv_path = str(Path('~/Desktop/Quiescent Region Connectivity/psp_regions/region_data/').expanduser())
             
             csv_name = 'enc_'+str(i)+'_regions_raw.csv'
             
@@ -792,9 +781,9 @@ def norm_cross_heli(enc='all',trange=None,rlim=35,tau=30,overlap=0.5,tau_unit='m
                 Bt_Va_fluc = Bt_Va_fluc[icme_where]
                 Bn_Va_fluc = Bn_Va_fluc[icme_where]
                 
-                Vr_down_fluc = Vr_down_fluc[icme_where]
-                Vt_down_fluc = Vt_down_fluc[icme_where]
-                Vn_down_fluc = Vn_down_fluc[icme_where]
+                Vr_fluc = Vr_fluc[icme_where]
+                Vt_fluc = Vt_fluc[icme_where]
+                Vn_fluc = Vn_fluc[icme_where]
                 
                 
                 
@@ -818,25 +807,31 @@ def norm_cross_heli(enc='all',trange=None,rlim=35,tau=30,overlap=0.5,tau_unit='m
                 q_time_tmp = dens_time[q_time_where]
                 
                 
-                q_Br_Va_tmp = Br_Va[q_time_where]
-                q_Bt_Va_tmp = Bt_Va[q_time_where]
-                q_Bn_Va_tmp = Bn_Va[q_time_where]
+                q_Br_Va_fluc = Br_Va_fluc[q_time_where]
+                q_Bt_Va_fluc = Br_Va_fluc[q_time_where]
+                q_Bn_Va_fluc = Br_Va_fluc[q_time_where]
                 
-                q_dΒr_Va = q_Br_Va_tmp - np.nanmean(q_Br_Va_tmp)
-                q_dBt_Va = q_Bt_Va_tmp - np.nanmean(q_Bt_Va_tmp)
-                q_dBn_Va = q_Bn_Va_tmp - np.nanmean(q_Bn_Va_tmp)
+                q_Vr_fluc = Vr_fluc[q_time_where]
+                q_Vt_fluc = Vt_fluc[q_time_where]
+                q_Vn_fluc = Vn_fluc[q_time_where]
                 
-                q_dB_Va = np.array([q_dΒr_Va,q_dBt_Va,q_dBn_Va])
+                # q_dΒr_Va = q_Br_Va_tmp - np.nanmean(q_Br_Va_tmp)
+                # q_dBt_Va = q_Bt_Va_tmp - np.nanmean(q_Bt_Va_tmp)
+                # q_dBn_Va = q_Bn_Va_tmp - np.nanmean(q_Bn_Va_tmp)
                 
-                q_Vr_tmp = Vr_down[q_time_where]
-                q_Vt_tmp = Vt_down[q_time_where]
-                q_Vn_tmp = Vn_down[q_time_where]
+                # q_dB_Va = np.array([q_dΒr_Va,q_dBt_Va,q_dBn_Va])
                 
-                q_dVr = q_Vr_tmp - np.nanmean(q_Vr_tmp)
-                q_dVt = q_Vt_tmp - np.nanmean(q_Vt_tmp)
-                q_dVn = q_Vn_tmp - np.nanmean(q_Vn_tmp)
+                # q_Vr_tmp = Vr_down[q_time_where]
+                # q_Vt_tmp = Vt_down[q_time_where]
+                # q_Vn_tmp = Vn_down[q_time_where]
                 
-                q_dV = np.array([q_dVr,q_dVt,q_dVn])
+                # q_dVr = q_Vr_tmp - np.nanmean(q_Vr_tmp)
+                # q_dVt = q_Vt_tmp - np.nanmean(q_Vt_tmp)
+                # q_dVn = q_Vn_tmp - np.nanmean(q_Vn_tmp)
+                
+                # q_dV = np.array([q_dVr,q_dVt,q_dVn])
+                
+                
                 
                 if q_dB_Va.size == 0:
                     q_cross_heli.append(np.nan)

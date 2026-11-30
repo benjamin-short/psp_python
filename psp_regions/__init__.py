@@ -43,6 +43,8 @@ from .quiescent_analysis import temperature_analysis
 from .quiescent_analysis import quiet_ham
 from .quiescent_turbulence import delb_b
 from .quiescent_turbulence import norm_cross_heli
+from .quiescent_turbulence2 import delb_b2
+from .quiescent_turbulence2 import norm_cross_heli2
 from .davidtensor import david_rot_mat
 from .davidtensor import david_anis
 from .davidtensor import steven_anis
