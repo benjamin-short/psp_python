@@ -94,6 +94,37 @@ Rs = 6.957e5 #solar radius in km
 Rs_in_m = Rs*10**3 #solar radius in m
 w = 2*np.pi/(25.38*86400) # angular frequency of the sun in radians/sec
 
+def _quiet_mask(z, z_edge=0.05):
+    """Points close enough to aligned or anti-aligned to count as quiescent.
+
+    z = (1 - cos alpha) / 2, so z = 0 is parallel to the reference direction
+    and z = 1 is anti-parallel. Quiet is z < z_edge or z > 1 - z_edge.
+    z_edge=0.05 is the historical cut. 0.095 widens each edge by the 0.045
+    median shift between Parker z and the archived encounter-1 z.
+    """
+    return (z < z_edge) | (z > (1.0 - z_edge))
+
+
+def _monotonic_time(time_arr, data_arr):
+    """Return time and data sorted by time with repeated timestamps removed.
+
+    Some FIELDS L2 mag files contain short repeated, out-of-order snippets
+    (e.g. 2024-07-05 03:48). The pipeline assumes strictly increasing times;
+    an unsorted array silently drops it onto a per-bin full scan that is
+    ~20x slower.
+    """
+    time_arr = np.asarray(time_arr)
+    if time_arr.size < 2 or np.all(np.diff(time_arr) > 0):
+        return time_arr, data_arr
+    order = np.argsort(time_arr, kind='stable')
+    time_sorted = time_arr[order]
+    keep = np.ones(time_sorted.size, dtype=bool)
+    keep[1:] = np.diff(time_sorted) > 0
+    print('Fixed ' + str(time_arr.size - int(keep.sum())) + ' repeated and '
+          + str(int(np.count_nonzero(np.diff(time_arr) < 0))) + ' backward mag timestamps')
+    return time_sorted[keep], np.asarray(data_arr)[order][keep]
+
+
 def find_nan_groups_indices(arr):
     nan_indices = np.where(np.isnan(arr))[0]
     nan_groups_indices = np.split(nan_indices, np.where(np.diff(nan_indices) != 1)[0]+1)
@@ -246,7 +277,7 @@ def _load_hpos():
     return hpos[0], hpos[1]
 
 
-def quiescent_id(analysis='all', mode='csv', runs=20, enc_start=1, enc_end=13, thresh=0.95, bincount=499, full_run=True):
+def quiescent_id(analysis='all', mode='csv', runs=20, enc_start=1, enc_end=13, thresh=0.95, bincount=499, full_run=True, z_edge=0.05, reference='parker', output_dir=None):
     # analysis chooses type of analysis you want to do, mode is broken,
     # runs means number of runs to do the random analysis,
     # enc_start specifies the encounter to start on.
@@ -254,11 +285,11 @@ def quiescent_id(analysis='all', mode='csv', runs=20, enc_start=1, enc_end=13, t
     hpos_time_arr, hpos_data_arr = _load_hpos()
     for enc_num in range(enc_start, enc_end + 1):
         quiescent_id_one(enc_num, analysis=analysis, mode=mode, runs=runs, thresh=thresh, bincount=bincount, full_run=full_run,
-                         hpos_time_arr=hpos_time_arr, hpos_data_arr=hpos_data_arr)
+                         hpos_time_arr=hpos_time_arr, hpos_data_arr=hpos_data_arr, z_edge=z_edge, reference=reference, output_dir=output_dir)
 
 
 def quiescent_id_one(enc_num, analysis='all', mode='csv', runs=20, thresh=0.95, bincount=499, full_run=True,
-                     hpos_time_arr=None, hpos_data_arr=None):
+                     hpos_time_arr=None, hpos_data_arr=None, z_edge=0.05, reference='parker', output_dir=None):
     """Run the quiescent-region identification for a single encounter.
 
     Parameters
@@ -280,6 +311,11 @@ def quiescent_id_one(enc_num, analysis='all', mode='csv', runs=20, thresh=0.95, 
     hpos_time_arr, hpos_data_arr : optional
         Pre-loaded full-mission position arrays. If not provided, they are
         loaded from disk inside this function.
+    z_edge : float
+        Quiet if z < z_edge or z > 1 - z_edge. 0.05 is the historical cut.
+    reference : 'parker' or 'radial'
+        Direction z is measured against. 'radial' is the Parker formula with
+        the spiral angle set to zero, so the reference is r_hat.
     """
     runs = _validate_runs(runs)
 
@@ -352,7 +388,7 @@ def quiescent_id_one(enc_num, analysis='all', mode='csv', runs=20, thresh=0.95, 
         carr_dif = carr_data[1]
             
     else:
-        varis = quiescent_calc(t0=t0,tf=tf)
+        varis = quiescent_calc(t0=t0,tf=tf,reference=reference,z_edge=z_edge)
     
         z_time = varis['z_time']
         z = varis['z']
@@ -622,7 +658,7 @@ def quiescent_id_one(enc_num, analysis='all', mode='csv', runs=20, thresh=0.95, 
                     start_date = pys.time_string(wnd_strs[iii])
                     end_date = pys.time_string(wnd_ends[iii])
 
-                    q_z_where = np.where((z_in_bin<0.05) | (z_in_bin>0.95))
+                    q_z_where = np.where(_quiet_mask(z_in_bin, z_edge))
 
                     q_z_pnts = len(q_z_where[0])
                     z_pnts = len(z_in_bin)
@@ -707,7 +743,7 @@ def quiescent_id_one(enc_num, analysis='all', mode='csv', runs=20, thresh=0.95, 
                 z_time_in_bin = z_time[z_where]
                 z_in_bin = z[z_where]
                     
-                q_z_where = np.where((z_in_bin<0.05)|(z_in_bin>0.95))
+                q_z_where = np.where(_quiet_mask(z_in_bin, z_edge))
                     
                 q_z_pnts = len(q_z_where[0])
                 z_pnts = len(z_in_bin)
@@ -745,7 +781,7 @@ def quiescent_id_one(enc_num, analysis='all', mode='csv', runs=20, thresh=0.95, 
     # plt.show()
         
     tplot_savename = 'Enc_'+str(enc_num)+'_quiescent_flags.cdf'
-    tplot_savepath = _dir_path('~/Desktop/Quiescent Region Connectivity/psp_regions/')
+    tplot_savepath = _dir_path(output_dir or '~/Desktop/Quiescent Region Connectivity/psp_regions/')
 
     tplot_time = z_time
     tplot_z = z
@@ -797,7 +833,7 @@ def quiescent_id_one(enc_num, analysis='all', mode='csv', runs=20, thresh=0.95, 
         
         
     if full_run: #if you specify full run, this routine will go ahead and write results to csv.
-        quiescent_id_thresh(enc=enc_num,mode='csv')
+        quiescent_id_thresh(enc=enc_num,mode='csv',output_dir=output_dir)
 
     # Clear the tplot so the worker process does not retain this encounter's
     # arrays (and the CDF-writing copies) when the next encounter starts.
@@ -805,7 +841,7 @@ def quiescent_id_one(enc_num, analysis='all', mode='csv', runs=20, thresh=0.95, 
 
 
 
-def run_quiescent_id_parallel(enc='all', max_workers=12, analysis='all', mode='csv', runs=20, thresh=0.95, bincount=499, full_run=True, verbose=True):
+def run_quiescent_id_parallel(enc='all', max_workers=12, analysis='all', mode='csv', runs=20, thresh=0.95, bincount=499, full_run=True, verbose=True, z_edge=0.05, reference='parker', output_dir=None):
     """
     Run the quiescent-region identification for multiple encounters in parallel.
     Each encounter is processed in its own process.
@@ -846,7 +882,7 @@ def run_quiescent_id_parallel(enc='all', max_workers=12, analysis='all', mode='c
 
     with ProcessPoolExecutor(max_workers=max_workers) as executor:
         future_to_enc = {
-            executor.submit(_run_single_encounter_id, i, {'analysis': analysis, 'mode': mode, 'runs': runs, 'thresh': thresh, 'bincount': bincount, 'full_run': full_run}): i
+            executor.submit(_run_single_encounter_id, i, {'analysis': analysis, 'mode': mode, 'runs': runs, 'thresh': thresh, 'bincount': bincount, 'full_run': full_run, 'z_edge': z_edge, 'reference': reference, 'output_dir': output_dir}): i
             for i in enc_list
         }
 
@@ -878,7 +914,7 @@ def _run_single_encounter_id(enc_num, kwargs):
     quiescent_id_one(enc_num, **kwargs)
 
         
-def quiescent_id_thresh(enc='all',kind='rand',thresh=0.5,split_num=6,mode='soloplot'):
+def quiescent_id_thresh(enc='all',kind='rand',thresh=0.5,split_num=6,mode='soloplot',output_dir=None):
     
     if enc == 'all':
         enc = list(range(1,14))
@@ -888,7 +924,7 @@ def quiescent_id_thresh(enc='all',kind='rand',thresh=0.5,split_num=6,mode='solop
     
     for i in enc:
         
-        tplot_filepath = _dir_path('~/Desktop/Quiescent Region Connectivity/psp_regions/')
+        tplot_filepath = _dir_path(output_dir or '~/Desktop/Quiescent Region Connectivity/psp_regions/')
         tplot_filename = 'Enc_'+str(i)+'_quiescent_flags.cdf'
         
         # pys.tplot_names()
@@ -1272,7 +1308,7 @@ def quiescent_id_thresh(enc='all',kind='rand',thresh=0.5,split_num=6,mode='solop
             
             # breakpoint()
             
-            csv_savepath = _dir_path('~/Desktop/Quiescent Region Connectivity/psp_regions/region_data/')
+            csv_savepath = _dir_path((output_dir or '~/Desktop/Quiescent Region Connectivity/psp_regions/') + '/region_data/')
             csv_savename = 'enc_'+str(i)+'_regions_raw.csv'
             csv_isdir = os.path.isdir(csv_savepath)
     
@@ -1450,7 +1486,7 @@ def quiescent_prop(t0='2018-11-05',tf='2018-11-06'): #quiescent region propertie
     
     return dfn
     
-def quiescent_calc(t0='2018-11-05',tf='2018-11-06',pickle=False): #calculates z, as well as other parameters.
+def quiescent_calc(t0='2018-11-05',tf='2018-11-06',pickle=False,reference='parker',z_edge=0.05): #calculates z, as well as other parameters.
 
     Rs = 6.957e5 #solar radius in km
     Rs_in_m = Rs*10**3
@@ -1519,8 +1555,7 @@ def quiescent_calc(t0='2018-11-05',tf='2018-11-06',pickle=False): #calculates z,
     mag_data = pys.get_data('psp_fld_l2_mag_RTN_4_Sa_per_Cyc')
     # mag_data = pys.get_data('psp_fld_l2_mag_RTN')
     
-    mag_time_arr = mag_data[0]
-    mag_data_arr = mag_data[1]
+    mag_time_arr, mag_data_arr = _monotonic_time(mag_data[0], mag_data[1])
     # Release the tplot-held copy; mag_time_arr/mag_data_arr keep the raw data.
     pys.del_data()
     
@@ -1915,11 +1950,18 @@ def quiescent_calc(t0='2018-11-05',tf='2018-11-06',pickle=False): #calculates z,
     # br_park[br_where] = -br_park[br_where]
     
     # cos_alpha = np.abs(br_meas*br_park+bt_meas*bt_park+bn_meas*bn_park)
-    cos_alpha = br_meas*br_park+bt_meas*bt_park+bn_meas*bn_park
+    if reference == 'radial':
+        # Parker formula with gamma = 0: the reference direction is r_hat
+        # in the same sign convention as br_meas.
+        cos_alpha = br_meas
+    elif reference == 'parker':
+        cos_alpha = br_meas*br_park+bt_meas*bt_park+bn_meas*bn_park
+    else:
+        raise ValueError("reference must be 'parker' or 'radial', not " + str(reference))
     
     z = (1/2)*(1-cos_alpha)
     # z = (1-cos_alpha)
-    z_where = np.where((z>0.05)&(z<0.95))
+    z_where = np.where(~_quiet_mask(z, z_edge))
     # z_where = np.where(z>0.025)
     quiet_z = np.array(z)
     quiet_z[z_where]=np.nan
