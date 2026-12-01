@@ -334,7 +334,7 @@ def quiescent_id(analysis='all', mode='csv', runs=20, enc_start=1, enc_end=13, t
 
 
 def quiescent_id_one(enc_num, analysis='all', mode='csv', runs=20, thresh=0.95, bincount=499, full_run=True,
-                     hpos_time_arr=None, hpos_data_arr=None, z_edge=0.05, reference='parker', output_dir=None, vel_smooth_hours=None):
+                     hpos_time_arr=None, hpos_data_arr=None, z_edge=0.05, reference='parker', output_dir=None, vel_smooth_hours=None, enc_radius=65):
     """Run the quiescent-region identification for a single encounter.
 
     Parameters
@@ -365,6 +365,10 @@ def quiescent_id_one(enc_num, analysis='all', mode='csv', runs=20, thresh=0.95, 
         If set, smooth the radial-velocity component with a centered rolling
         mean over this many hours before computing z. Only affects the
         'parker' reference (radial uses br_meas directly). None disables.
+    enc_radius : float
+        Outer radial limit in solar radii (R) for the selection window.
+        Data are loaded only for times inside the window, so the download
+        truncates at this radius. Default 65 (historical behaviour).
     """
     runs = _validate_runs(runs)
 
@@ -387,7 +391,7 @@ def quiescent_id_one(enc_num, analysis='all', mode='csv', runs=20, thresh=0.95, 
         
     R = (np.sqrt(hposx_data**2+hposy_data**2+hposz_data**2)-Rs)/Rs
         
-    R_where = np.where(R<65)
+    R_where = np.where(R<enc_radius)
     R_where = R_where[0]
         
     time_select = hpos_time[R_where]
@@ -890,7 +894,7 @@ def quiescent_id_one(enc_num, analysis='all', mode='csv', runs=20, thresh=0.95, 
 
 
 
-def run_quiescent_id_parallel(enc='all', max_workers=12, analysis='all', mode='csv', runs=20, thresh=0.95, bincount=499, full_run=True, verbose=True, z_edge=0.05, reference='parker', output_dir=None, vel_smooth_hours=None):
+def run_quiescent_id_parallel(enc='all', max_workers=12, analysis='all', mode='csv', runs=20, thresh=0.95, bincount=499, full_run=True, verbose=True, z_edge=0.05, reference='parker', output_dir=None, vel_smooth_hours=None, enc_radius=65):
     """
     Run the quiescent-region identification for multiple encounters in parallel.
     Each encounter is processed in its own process.
@@ -920,6 +924,10 @@ def run_quiescent_id_parallel(enc='all', max_workers=12, analysis='all', mode='c
     vel_smooth_hours : float or None
         If set, smooth the radial-velocity component with a centered rolling
         mean over this many hours before computing z (Parker reference only).
+    enc_radius : float
+        Outer radial limit in solar radii for the selection window. Data are
+        loaded only inside the window, so downloads truncate at this radius.
+        Default 65 (historical behaviour).
 
     Returns
     -------
@@ -934,7 +942,7 @@ def run_quiescent_id_parallel(enc='all', max_workers=12, analysis='all', mode='c
 
     with ProcessPoolExecutor(max_workers=max_workers) as executor:
         future_to_enc = {
-            executor.submit(_run_single_encounter_id, i, {'analysis': analysis, 'mode': mode, 'runs': runs, 'thresh': thresh, 'bincount': bincount, 'full_run': full_run, 'z_edge': z_edge, 'reference': reference, 'output_dir': output_dir, 'vel_smooth_hours': vel_smooth_hours}): i
+            executor.submit(_run_single_encounter_id, i, {'analysis': analysis, 'mode': mode, 'runs': runs, 'thresh': thresh, 'bincount': bincount, 'full_run': full_run, 'z_edge': z_edge, 'reference': reference, 'output_dir': output_dir, 'vel_smooth_hours': vel_smooth_hours, 'enc_radius': enc_radius}): i
             for i in enc_list
         }
 

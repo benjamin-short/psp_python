@@ -93,7 +93,7 @@ def SPAN_FOV(enc=1,enc_radius=45,plot=False, store=False):
         
         hpos_path = CONFIG['local_data_dir']+'/fields/l1/ephem_eclipj2000/full_mission/'
         #print(hpos_path)
-        pys.cdf_to_tplot(hpos_path+'spp_fld_l1_ephem_eclipj2000_20180812_090000_20250831_090000_v02.cdf')
+        pys.cdf_to_tplot(hpos_path+'spp_fld_l1_ephem_eclipj2000_20180812_090000_20300101_090000_v43.cdf')
         #print(pys.tplot_names())
         hpos = pys.get_data('position')
         
@@ -345,7 +345,7 @@ def SPAN_SPC_QTN(enc=6,enc_radius=60,plot=False, store=False):
         
         hpos_path = CONFIG['local_data_dir']+'/fields/l1/ephem_eclipj2000/full_mission/'
         #print(hpos_path)
-        pys.cdf_to_tplot(hpos_path+'spp_fld_l1_ephem_eclipj2000_20180812_090000_20250831_090000_v02.cdf')
+        pys.cdf_to_tplot(hpos_path+'spp_fld_l1_ephem_eclipj2000_20180812_090000_20300101_090000_v43.cdf')
         #print(pys.tplot_names())
         hpos = pys.get_data('position')
         
