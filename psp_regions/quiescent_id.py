@@ -168,6 +168,51 @@ def sliding_median(array, window_size):
     return medians
 
 
+
+def _rolling_mean_time(time_arr, values, window_seconds):
+    """Centered rolling mean over a fixed time window (in seconds).
+
+    For each sample, averages every sample with |t_j - t_i| <= window/2.
+    NaN values are excluded from the average (min_periods=1); samples whose
+    window contains no valid value return NaN. Times need not be sorted.
+
+    Parameters
+    ----------
+    time_arr : 1d array
+        Timestamps (same units as the rest of the pipeline, seconds).
+    values : 1d array
+        Values to average (e.g. radial velocity).
+    window_seconds : float
+        Total window width in seconds (half-window on each side).
+
+    Returns
+    -------
+    1d array, same length and order as `values`.
+    """
+    time_arr = np.asarray(time_arr, dtype=float)
+    values = np.asarray(values, dtype=float)
+    if time_arr.size == 0:
+        return values.copy()
+    order = np.argsort(time_arr, kind='stable')
+    t = time_arr[order]
+    v = values[order]
+    half = window_seconds / 2.0
+    lo = np.searchsorted(t, t - half, side='left')
+    hi = np.searchsorted(t, t + half, side='right')
+    valid = ~np.isnan(v)
+    v_filled = np.where(valid, v, 0.0)
+    cum_sum = np.concatenate(([0.0], np.cumsum(v_filled)))
+    cum_count = np.concatenate(([0.0], np.cumsum(valid)))
+    sums = cum_sum[hi] - cum_sum[lo]
+    counts = cum_count[hi] - cum_count[lo]
+    mean = np.full_like(v, np.nan, dtype=float)
+    ok = counts > 0
+    mean[ok] = sums[ok] / counts[ok]
+    out = np.empty_like(v)
+    out[order] = mean
+    return out
+
+
 def split_data_evenly_in_time(time_array, data_array, num_segments):
     # Calculate the total time span
     total_time_span = time_array[-1] - time_array[0]
@@ -277,7 +322,7 @@ def _load_hpos():
     return hpos[0], hpos[1]
 
 
-def quiescent_id(analysis='all', mode='csv', runs=20, enc_start=1, enc_end=13, thresh=0.95, bincount=499, full_run=True, z_edge=0.05, reference='parker', output_dir=None):
+def quiescent_id(analysis='all', mode='csv', runs=20, enc_start=1, enc_end=13, thresh=0.95, bincount=499, full_run=True, z_edge=0.05, reference='parker', output_dir=None, vel_smooth_hours=None):
     # analysis chooses type of analysis you want to do, mode is broken,
     # runs means number of runs to do the random analysis,
     # enc_start specifies the encounter to start on.
@@ -285,11 +330,11 @@ def quiescent_id(analysis='all', mode='csv', runs=20, enc_start=1, enc_end=13, t
     hpos_time_arr, hpos_data_arr = _load_hpos()
     for enc_num in range(enc_start, enc_end + 1):
         quiescent_id_one(enc_num, analysis=analysis, mode=mode, runs=runs, thresh=thresh, bincount=bincount, full_run=full_run,
-                         hpos_time_arr=hpos_time_arr, hpos_data_arr=hpos_data_arr, z_edge=z_edge, reference=reference, output_dir=output_dir)
+                         hpos_time_arr=hpos_time_arr, hpos_data_arr=hpos_data_arr, z_edge=z_edge, reference=reference, output_dir=output_dir, vel_smooth_hours=vel_smooth_hours)
 
 
 def quiescent_id_one(enc_num, analysis='all', mode='csv', runs=20, thresh=0.95, bincount=499, full_run=True,
-                     hpos_time_arr=None, hpos_data_arr=None, z_edge=0.05, reference='parker', output_dir=None):
+                     hpos_time_arr=None, hpos_data_arr=None, z_edge=0.05, reference='parker', output_dir=None, vel_smooth_hours=None):
     """Run the quiescent-region identification for a single encounter.
 
     Parameters
@@ -316,6 +361,10 @@ def quiescent_id_one(enc_num, analysis='all', mode='csv', runs=20, thresh=0.95, 
     reference : 'parker' or 'radial'
         Direction z is measured against. 'radial' is the Parker formula with
         the spiral angle set to zero, so the reference is r_hat.
+    vel_smooth_hours : float or None
+        If set, smooth the radial-velocity component with a centered rolling
+        mean over this many hours before computing z. Only affects the
+        'parker' reference (radial uses br_meas directly). None disables.
     """
     runs = _validate_runs(runs)
 
@@ -359,7 +408,7 @@ def quiescent_id_one(enc_num, analysis='all', mode='csv', runs=20, thresh=0.95, 
         
     # breakpoint()
         
-    if filecheck:
+    if filecheck and vel_smooth_hours is None:
         pys.tplot_restore(z_save_path+z_save_name)
             
         z_data = pys.get_data('z')
@@ -388,7 +437,7 @@ def quiescent_id_one(enc_num, analysis='all', mode='csv', runs=20, thresh=0.95, 
         carr_dif = carr_data[1]
             
     else:
-        varis = quiescent_calc(t0=t0,tf=tf,reference=reference,z_edge=z_edge)
+        varis = quiescent_calc(t0=t0,tf=tf,reference=reference,z_edge=z_edge,vel_smooth_hours=vel_smooth_hours)
     
         z_time = varis['z_time']
         z = varis['z']
@@ -841,7 +890,7 @@ def quiescent_id_one(enc_num, analysis='all', mode='csv', runs=20, thresh=0.95, 
 
 
 
-def run_quiescent_id_parallel(enc='all', max_workers=12, analysis='all', mode='csv', runs=20, thresh=0.95, bincount=499, full_run=True, verbose=True, z_edge=0.05, reference='parker', output_dir=None):
+def run_quiescent_id_parallel(enc='all', max_workers=12, analysis='all', mode='csv', runs=20, thresh=0.95, bincount=499, full_run=True, verbose=True, z_edge=0.05, reference='parker', output_dir=None, vel_smooth_hours=None):
     """
     Run the quiescent-region identification for multiple encounters in parallel.
     Each encounter is processed in its own process.
@@ -868,6 +917,9 @@ def run_quiescent_id_parallel(enc='all', max_workers=12, analysis='all', mode='c
         If True, also write results to CSV via quiescent_id_thresh.
     verbose : bool
         Print progress and errors.
+    vel_smooth_hours : float or None
+        If set, smooth the radial-velocity component with a centered rolling
+        mean over this many hours before computing z (Parker reference only).
 
     Returns
     -------
@@ -882,7 +934,7 @@ def run_quiescent_id_parallel(enc='all', max_workers=12, analysis='all', mode='c
 
     with ProcessPoolExecutor(max_workers=max_workers) as executor:
         future_to_enc = {
-            executor.submit(_run_single_encounter_id, i, {'analysis': analysis, 'mode': mode, 'runs': runs, 'thresh': thresh, 'bincount': bincount, 'full_run': full_run, 'z_edge': z_edge, 'reference': reference, 'output_dir': output_dir}): i
+            executor.submit(_run_single_encounter_id, i, {'analysis': analysis, 'mode': mode, 'runs': runs, 'thresh': thresh, 'bincount': bincount, 'full_run': full_run, 'z_edge': z_edge, 'reference': reference, 'output_dir': output_dir, 'vel_smooth_hours': vel_smooth_hours}): i
             for i in enc_list
         }
 
@@ -1486,7 +1538,7 @@ def quiescent_prop(t0='2018-11-05',tf='2018-11-06'): #quiescent region propertie
     
     return dfn
     
-def quiescent_calc(t0='2018-11-05',tf='2018-11-06',pickle=False,reference='parker',z_edge=0.05): #calculates z, as well as other parameters.
+def quiescent_calc(t0='2018-11-05',tf='2018-11-06',pickle=False,reference='parker',z_edge=0.05,vel_smooth_hours=None): #calculates z, as well as other parameters.
 
     Rs = 6.957e5 #solar radius in km
     Rs_in_m = Rs*10**3
@@ -1815,6 +1867,10 @@ def quiescent_calc(t0='2018-11-05',tf='2018-11-06',pickle=False,reference='parke
         
         vel_time_arr = vel_time_construct
         v_r_data = vel_r_data_construct
+        
+    if vel_smooth_hours is not None:
+        window_seconds = float(vel_smooth_hours) * 3600.0
+        v_r_data = _rolling_mean_time(vel_time_arr, v_r_data, window_seconds)
         
     psp.fields(trange=[t0,tf], datatype='ephem_spp_hg', level='l1',last_version=True,username=fields_id,password=fields_pass,no_update=True)
     pos_data = pys.get_data('position') #retrieve PSP position data from tplot variable
