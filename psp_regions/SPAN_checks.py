@@ -285,7 +285,7 @@ def SPAN_FOV(enc=1,enc_radius=45,plot=False, store=False):
         if store:
         
             tplot_savename = 'SPAN_ion_fov_flags'+'_enc_'+str(enc_num)+'.cdf'
-            tplot_savepath = str(Path('~/Documents/SPAN Checks/FOV flags/').expanduser())
+            tplot_savepath = str(Path('~/Documents/SPAN Checks/FOV flags').expanduser()) + os.sep
     
             tplot_time = times_unix
             
@@ -482,7 +482,7 @@ def SPAN_SPC_QTN(enc=6,enc_radius=60,plot=False, store=False):
         #------------------construct SPAN quality flag---------------------#
         
         span_check_savename = 'SPAN_ion_fov_flags_enc_'+str(enc_num)+'.cdf'
-        span_check_savepath = str(Path('~/Documents/SPAN Checks/FOV flags/').expanduser())
+        span_check_savepath = str(Path('~/Documents/SPAN Checks/FOV flags').expanduser()) + os.sep
         
         pys.tplot_restore(span_check_savepath+span_check_savename)
         
@@ -602,7 +602,7 @@ def SPAN_SPC_QTN(enc=6,enc_radius=60,plot=False, store=False):
         if store:
             # breakpoint()
             tplot_savename = 'SPAN_SPC_QTN_flags'+'_enc_'+str(enc_num)+'.cdf'
-            tplot_savepath = str(Path('~/Documents/SPAN Checks/').expanduser())
+            tplot_savepath = str(Path('~/Documents/SPAN Checks').expanduser()) + os.sep
     
             tplot_time_spi = spi_dens_time_cor
             tplot_time_spc = spi_time
