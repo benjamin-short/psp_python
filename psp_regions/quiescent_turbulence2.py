@@ -311,7 +311,7 @@ def norm_cross_heli2(
 
         # --- Load data (same as before but cleaner) ---
         psp.spi(trange=[t0, tf], level='L3', datatype='spi_sf00_l3_mom',
-                last_version=True, time_clip=True, no_update=True)
+                last_version=True, time_clip=True)
         dens_t = pys.get_data('psp_spi_DENS')[0]
         dens = pys.get_data('psp_spi_DENS')[1]
         

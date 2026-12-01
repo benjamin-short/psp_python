@@ -2008,7 +2008,9 @@ def quiescent_calc(t0='2018-11-05',tf='2018-11-06',pickle=False,reference='parke
     gamma = np.arctan(parker_x)
     
     br_park = np.cos(gamma)
-    bt_park = np.sin(gamma)
+    # br_meas/bt_meas are sign-flipped from RTN, so the trailing spiral
+    # (Bt opposite in sign to Br) has a negative tangential component here.
+    bt_park = -np.sin(gamma)
     bn_park = np.zeros(len(mag_time_arr))
     
     # br_park[br_where] = -br_park[br_where]
