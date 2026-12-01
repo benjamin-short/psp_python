@@ -26,6 +26,14 @@ if os.environ.get('SPEDAS_DATA_DIR'):
 
 if os.environ.get('PSP_DATA_DIR'):
     CONFIG['local_data_dir'] = os.environ['PSP_DATA_DIR']
+
+# Directory holding the quiescent-region CSVs read by the analysis tools.
+# Defaults to the radial-reference (r_hat) bin, which is also the fallback;
+# override with PSP_REGION_DATA_DIR.
+CONFIG['region_data_dir'] = os.environ.get(
+    'PSP_REGION_DATA_DIR',
+    '~/Desktop/Quiescent Region Connectivity/psp_regions_radial/region_data/'
+)
     
     
 enc_flt = [pys.time_float(['2018-08-23 05:51:00','2019-01-20 01:03:00']),# 1

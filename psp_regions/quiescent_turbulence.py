@@ -78,7 +78,7 @@ def delb_b(enc='all',enc_radius=65,save=False):
     
     #----------------------Organizing CSVs for in Data-------------------------#
     
-    csv_path = str(Path('~/Desktop/Quiescent Region Connectivity/psp_regions/region_data/').expanduser())
+    csv_path = str(Path(CONFIG['region_data_dir']).expanduser())
     
     #--------------------------Start importing PSP Data-----------------------------#
     
@@ -693,7 +693,7 @@ def norm_cross_heli(enc='all',trange=None,rlim=35,tau=30,overlap=0.5,tau_unit='m
         if quiescent:
             #----------------------Organizing CSVs for in Data-------------------------#
             
-            csv_path = str(Path('~/Desktop/Quiescent Region Connectivity/psp_regions/region_data/').expanduser())
+            csv_path = str(Path(CONFIG['region_data_dir']).expanduser())
             
             csv_name = 'enc_'+str(i)+'_regions_raw.csv'
             

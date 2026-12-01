@@ -208,12 +208,12 @@ def delb_b2(enc: Any = 'all', enc_radius: float = 65, save: bool = False) -> Non
 
         t0, tf = utils.encounter_dates(i, rlim=enc_radius)  # or use your own logic
         psp.spi(trange=[t0, tf], level='L3', datatype='spi_sf00', username=sweap_id,
-                password=sweap_pass, last_version=True)
+                password=sweap_pass, last_version=True, no_update=True)
         pos_data = pys.get_data('psp_spi_SUN_DIST')
         pos_rs = pos_data[1] / Rs_km
 
         psp.fields(trange=[t0, tf], level='l2', datatype='mag_RTN_4_Sa_per_Cyc',
-                   username=fields_id, password=fields_pass, last_version=True)
+                   username=fields_id, password=fields_pass, last_version=True, no_update=True)
         mag = pys.get_data('psp_fld_l2_mag_RTN_4_Sa_per_Cyc')
         mag_time, mag_data = mag[0], mag[1]
 
@@ -311,7 +311,7 @@ def norm_cross_heli2(
 
         # --- Load data (same as before but cleaner) ---
         psp.spi(trange=[t0, tf], level='L3', datatype='spi_sf00_l3_mom',
-                last_version=True, time_clip=True)
+                last_version=True, time_clip=True, no_update=True)
         dens_t = pys.get_data('psp_spi_DENS')[0]
         dens = pys.get_data('psp_spi_DENS')[1]
         
@@ -329,7 +329,7 @@ def norm_cross_heli2(
         V_fluc = np.vstack([Vr_fluc, Vt_fluc, Vn_fluc]).T * (u.km/u.s)
 
         psp.fields(trange=[t0, tf], level='l2', datatype='mag_RTN_4_Sa_per_Cyc',
-                   username=fields_id, password=fields_pass, last_version=True, time_clip=True)
+                   username=fields_id, password=fields_pass, last_version=True, time_clip=True, no_update=True)
         
         mag_data = pys.get_data('psp_fld_l2_mag_RTN_4_Sa_per_Cyc')
         mag_t = mag_data.times

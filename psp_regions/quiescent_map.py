@@ -6,6 +6,9 @@ Created on Tue Sep 20 16:28:14 2022
 @author: besh2109
 """
 
+from pathlib import Path
+
+from .config import CONFIG
 from .config import enc_flt
 
 import numpy as np
@@ -908,7 +911,7 @@ def sort_footpoints(t0='2020-01-29',tf=None,enc=None,save=True,infile=None):
         tplot_savename = infile
     
     tplot_savepath = '/Users/besh2109/Desktop/Quiescent Region Connectivity/pfss_outs/footpoints/'
-    qregion_savepath = '/Users/besh2109/Desktop/Quiescent Region Connectivity/psp_regions/region_data/'
+    qregion_savepath = str(Path(CONFIG['region_data_dir']).expanduser())
     # breakpoint()
     #------------------------------ Read in Tplot Variables ----------------------------------#
     
@@ -1964,7 +1967,7 @@ def footpoint_plot(t0='2020-01-29',tf=None,enc=None,save_coords=False,plot=True,
             tffloat=pys.time_float(tf)
         
     tplot_savepath = '/Users/besh2109/Desktop/Quiescent Region Connectivity/pfss_outs/footpoints/'
-    qregion_savepath = '/Users/besh2109/Desktop/Quiescent Region Connectivity/psp_regions/region_data/'
+    qregion_savepath = str(Path(CONFIG['region_data_dir']).expanduser())
     
     lanes_savepath = '/Users/besh2109/Desktop/Quiescent Region Connectivity/pfss_outs/fits/'
     lanes_savename = 'lanes_gaussian_fwhm7_run_avg.fits'
@@ -4052,7 +4055,7 @@ def footpoint_velocity(t0='2020-01-29',tf=None,enc=None,save=True,plot=True,rlim
     # Interpolate new_arr to match the length of time_arr
     vel_interp = np.interp(x_interp, vel_times, velocities.value)
     
-    qregion_savepath = '/Users/besh2109/Desktop/Quiescent Region Connectivity/psp_regions/region_data/'
+    qregion_savepath = str(Path(CONFIG['region_data_dir']).expanduser())
     
     #---------------------------- Read in quiescent regions --------------------------------#
     

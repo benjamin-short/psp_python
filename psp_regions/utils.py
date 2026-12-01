@@ -9,6 +9,8 @@ Created on Fri Feb 28 14:47:09 2025
 # from .config import CONFIG
 # from .config import enc_flt
 
+from pathlib import Path
+
 from .config import CONFIG
 from .config import enc_flt
 
@@ -837,7 +839,7 @@ def encounter_dates(enc,rlim):
     
     # breakpoint()
     hpos_path = CONFIG['local_data_dir']+'/fields/l1/ephem_eclipj2000/full_mission/' #historical position
-    pys.cdf_to_tplot(hpos_path+'spp_fld_l1_ephem_eclipj2000_20180812_090000_20250831_090000_v42.cdf')
+    pys.cdf_to_tplot(hpos_path+'spp_fld_l1_ephem_eclipj2000_20180812_090000_20300101_090000_v43.cdf')
     hpos = pys.get_data('position')
     
     hpos_time_arr = hpos[0]
@@ -981,7 +983,7 @@ def read_in_footpoints(t0='2020-01-29',tf=None,enc=None,save=True):
             tffloat=pys.time_float(tf)
         
     tplot_savepath = '/Users/besh2109/Desktop/Quiescent Region Connectivity/pfss_outs/footpoints/'
-    qregion_savepath = '/Users/besh2109/Desktop/Quiescent Region Connectivity/psp_regions/region_data/'
+    qregion_savepath = str(Path(CONFIG['region_data_dir']).expanduser())
     
     #------------------------------ Read in Tplot Variables ----------------------------------#
     
@@ -1050,7 +1052,7 @@ def read_in_parker_fits(enc,model='iso'):
 
 def find_quiescent_points(enc,in_time):
     
-    qregion_savepath = '/Users/besh2109/Desktop/Quiescent Region Connectivity/psp_regions/region_data/'
+    qregion_savepath = str(Path(CONFIG['region_data_dir']).expanduser())
     qregion_savename = 'enc_'+str(enc)+'_regions_raw.csv'
     
     qregion_df = pd.read_csv(qregion_savepath+qregion_savename)
