@@ -136,7 +136,7 @@ def SPAN_FOV(enc=1,enc_radius=45,plot=False, store=False):
         
         #specify data type to plot
         datatype='spi_sf00' #protons
-        spi_vars = psp.spi(trange=trange, datatype=datatype, level='L3', time_clip=True,username=sweap_id,password=sweap_pass,last_version=True)
+        spi_vars = psp.spi(trange=trange, datatype=datatype, level='L3', time_clip=True,username=sweap_id,password=sweap_pass,last_version=True,no_update=True)
         
         prefix='psp_spi_'
         # pys.tplot([prefix+'SUN_DIST',prefix+'EFLUX_VS_ENERGY',prefix+'EFLUX_VS_THETA',prefix+'EFLUX_VS_PHI'])
@@ -386,12 +386,12 @@ def SPAN_SPC_QTN(enc=6,enc_radius=60,plot=False, store=False):
         #specify time range in the form ['yyyy-mm-dd/hh:mm:ss','yyyy-mm-dd/hh:mm:ss']
         trange=[t0,tf]
         
-        psp.spi(trange=trange,level='L3',datatype='spi_sf00',username=sweap_id,password=sweap_pass,last_version=True)
+        psp.spi(trange=trange,level='L3',datatype='spi_sf00',username=sweap_id,password=sweap_pass,last_version=True,no_update=True)
         spi_data = pys.get_data('psp_spi_DENS')
         spi_time = spi_data[0]
         spi_dens = spi_data[1]
         
-        psp.spc(trange=trange, level='L3',username=sweap_id,password=sweap_pass,last_version=True)
+        psp.spc(trange=trange, level='L3',username=sweap_id,password=sweap_pass,last_version=True,no_update=True)
         spc_data = pys.get_data('psp_spc_np_fit')
         
         if spc_data==None:
@@ -400,7 +400,7 @@ def SPAN_SPC_QTN(enc=6,enc_radius=60,plot=False, store=False):
         spc_time = spc_data[0]
         spc_dens = spc_data[1]
         
-        psp.fields(trange=trange, datatype='sqtn_rfs_V1V2', level='L3',last_version=True,username=fields_id,password=fields_pass)
+        psp.fields(trange=trange, datatype='sqtn_rfs_V1V2', level='L3',last_version=True,username=fields_id,password=fields_pass,no_update=True)
         qtn_data = pys.get_data('electron_density')
         
         if qtn_data is None:
