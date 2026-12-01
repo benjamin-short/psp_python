@@ -152,14 +152,14 @@ def delb_b(enc='all',enc_radius=65,save=False):
         t0 = pys.time_string(time_select[0])
         tf = pys.time_string(time_select[-1])
         
-        psp.spi(trange=[t0,tf],level='L3',datatype='spi_sf00',username=sweap_id,password=sweap_pass,last_version=True)
+        psp.spi(trange=[t0,tf],level='L3',datatype='spi_sf00',username=sweap_id,password=sweap_pass,last_version=True, no_update=True)
         
         pos_data = pys.get_data('psp_spi_SUN_DIST')
         pos_time = pos_data[0]
         pos_rs = pos_data[1]/Rs
         
-        psp.fields(trange=[t0,tf],level='l2',datatype='mag_RTN_4_Sa_per_Cyc',last_version=True,username=fields_id,password=fields_pass)
-        # psp.fields(trange=[t0,tf],level='l2',datatype='mag_RTN',last_version=True,username=fields_id,password=fields_pass)
+        psp.fields(trange=[t0,tf],level='l2',datatype='mag_RTN_4_Sa_per_Cyc',last_version=True,username=fields_id,password=fields_pass, no_update=True)
+        # psp.fields(trange=[t0,tf],level='l2',datatype='mag_RTN',last_version=True,username=fields_id,password=fields_pass, no_update=True)
         mag_data = pys.get_data('psp_fld_l2_mag_RTN_4_Sa_per_Cyc')
         # mag_data = pys.get_data('psp_fld_l2_mag_RTN')
         
@@ -457,8 +457,8 @@ def norm_cross_heli(enc='all',trange=None,rlim=35,tau=30,overlap=0.5,tau_unit='m
         print("Encounter ",i)
         print(t0,tf)
         
-        # psp.spi(trange=[t0,tf],level='L3',datatype='spi_sf00',username=sweap_id,password=sweap_pass,last_version=True,time_clip=True)
-        psp.spi(trange=[t0,tf],level='L3',datatype='spi_sf00_l3_mom',last_version=True,time_clip=True)
+        # psp.spi(trange=[t0,tf],level='L3',datatype='spi_sf00',username=sweap_id,password=sweap_pass,last_version=True,time_clip=True, no_update=True)
+        psp.spi(trange=[t0,tf],level='L3',datatype='spi_sf00_l3_mom',last_version=True,time_clip=True, no_update=True)
 
         span_dens_data = pys.get_data('psp_spi_DENS')
         dens_time = span_dens_data[0]
@@ -468,8 +468,8 @@ def norm_cross_heli(enc='all',trange=None,rlim=35,tau=30,overlap=0.5,tau_unit='m
         pos_time = pos_data[0]
         position = pos_data[1]
         
-        # psp.spe(trange=[t0,tf],level='L3',datatype='spa_sf0_pad',username=sweap_id,password=sweap_pass,last_version=True)
-        # psp.spe(trange=[t0,tf],level='L3',datatype='spa_sf0_pad',last_version=True)
+        # psp.spe(trange=[t0,tf],level='L3',datatype='spa_sf0_pad',username=sweap_id,password=sweap_pass,last_version=True, no_update=True)
+        # psp.spe(trange=[t0,tf],level='L3',datatype='spa_sf0_pad',last_version=True, no_update=True)
         
         # breakpoint()
         
@@ -519,7 +519,7 @@ def norm_cross_heli(enc='all',trange=None,rlim=35,tau=30,overlap=0.5,tau_unit='m
         
         V_vec_fluc = np.array([Vr_fluc,Vt_fluc,Vn_fluc]).T #average over a 30 minute median
         
-        psp.fields(trange=[t0,tf],datatype='mag_RTN_4_Sa_per_Cyc',level='l2',username=fields_id,password=fields_pass,last_version=True,time_clip=True)
+        psp.fields(trange=[t0,tf],datatype='mag_RTN_4_Sa_per_Cyc',level='l2',username=fields_id,password=fields_pass,last_version=True,time_clip=True, no_update=True)
         mag_data = pys.get_data('psp_fld_l2_mag_RTN_4_Sa_per_Cyc')
         mag_time_arr = mag_data[0]
         mag_data_arr = mag_data[1]

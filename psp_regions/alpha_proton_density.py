@@ -118,16 +118,14 @@ def load_spi_pair(
         datatype="spi_sf00_l3_mom",
         last_version=last_version,
         time_clip=True,
-        suffix="_p",
-    )
+        suffix="_p", no_update=True)
     psp.spi(
         trange=[t0, tf],
         level="L3",
         datatype="spi_sf0a_l3_mom",
         last_version=last_version,
         time_clip=True,
-        suffix="_a",
-    )
+        suffix="_a", no_update=True)
     dens_p = _get_tplot(["psp_spi_DENS_p", "psp_spi_DENS"])
     t_p = np.asarray(dens_p[0], dtype=float)
     n_p = np.asarray(dens_p[1], dtype=float)

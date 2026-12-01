@@ -131,7 +131,7 @@ def quiescent_map(t0='2020-01-29',tf=None,enc=None,rss=2.5,r_tmp=None,plot=False
 
     #------position data importing------#
 
-    psp.fields(trange=[t0,tf], datatype='ephem_spp_hg', level='l1',username=fields_id,password=fields_pass,last_version=True) #going to be used to plot parker position
+    psp.fields(trange=[t0,tf], datatype='ephem_spp_hg', level='l1',username=fields_id,password=fields_pass,last_version=True, no_update=True) #going to be used to plot parker position
     pos_data = pys.get_data('position')
     
     pos_time_arr = pos_data[0]
@@ -143,7 +143,7 @@ def quiescent_map(t0='2020-01-29',tf=None,enc=None,rss=2.5,r_tmp=None,plot=False
     
     #----SPC velocity data importing-----#  
     
-    psp.spc(trange=[t0,tf],level='L3',username=sweap_id,password=sweap_pass,last_version=True)
+    psp.spc(trange=[t0,tf],level='L3',username=sweap_id,password=sweap_pass,last_version=True, no_update=True)
         
     spc_data = pys.get_data('psp_spc_vp_fit_RTN')
     
@@ -192,7 +192,7 @@ def quiescent_map(t0='2020-01-29',tf=None,enc=None,rss=2.5,r_tmp=None,plot=False
     
     #------SPI velocity data importing------# 
     
-    psp.spi(trange=[t0,tf],level='L3',datatype='spi_sf00',username=sweap_id,password=sweap_pass,last_version=True)
+    psp.spi(trange=[t0,tf],level='L3',datatype='spi_sf00',username=sweap_id,password=sweap_pass,last_version=True, no_update=True)
 
     vel_data = pys.get_data('psp_spi_VEL_RTN_SUN')
     
@@ -209,7 +209,7 @@ def quiescent_map(t0='2020-01-29',tf=None,enc=None,rss=2.5,r_tmp=None,plot=False
 
     #------mag data from SPI product, really from FIELDS-------#
     
-    psp.fields(trange=[t0,tf],level='l2',datatype='mag_RTN_1min',username=fields_id,password=fields_id,last_version=True)
+    psp.fields(trange=[t0,tf],level='l2',datatype='mag_RTN_1min',username=fields_id,password=fields_id,last_version=True, no_update=True)
     
     mag_data = pys.get_data('psp_fld_l2_mag_RTN_1min')
     
@@ -1122,7 +1122,7 @@ def select_rss(t0='2020-01-29',tf=None,enc=None,rss=2.5,r_tmp=None,plot=False,sa
 
     #------position data importing------#    
 
-    psp.fields(trange=[t0,tf], datatype='ephem_spp_hg', level='l1',username=fields_id,password=fields_pass,last_version=True) #going to be used to plot parker position
+    psp.fields(trange=[t0,tf], datatype='ephem_spp_hg', level='l1',username=fields_id,password=fields_pass,last_version=True, no_update=True) #going to be used to plot parker position
     pos_data = pys.get_data('position')
     
     pos_time_arr = pos_data[0]
@@ -1134,7 +1134,7 @@ def select_rss(t0='2020-01-29',tf=None,enc=None,rss=2.5,r_tmp=None,plot=False,sa
     
     #----SPC velocity data importing-----#  
     
-    psp.spc(trange=[t0,tf],level='L3',username=sweap_id,password=sweap_pass,last_version=True)
+    psp.spc(trange=[t0,tf],level='L3',username=sweap_id,password=sweap_pass,last_version=True, no_update=True)
         
     spc_data = pys.get_data('psp_spc_vp_fit_RTN')
     
@@ -1163,7 +1163,7 @@ def select_rss(t0='2020-01-29',tf=None,enc=None,rss=2.5,r_tmp=None,plot=False,sa
     
     #------SPI velocity data importing------# 
     
-    psp.spi(trange=[t0,tf],level='L3',datatype='spi_sf00',username=sweap_id,password=sweap_pass,last_version=True)
+    psp.spi(trange=[t0,tf],level='L3',datatype='spi_sf00',username=sweap_id,password=sweap_pass,last_version=True, no_update=True)
 
     vel_data = pys.get_data('psp_spi_VEL_RTN_SUN')
     
@@ -1174,7 +1174,7 @@ def select_rss(t0='2020-01-29',tf=None,enc=None,rss=2.5,r_tmp=None,plot=False,sa
 
     #------mag data from SPI product, really from FIELDS-------#
     
-    psp.fields(trange=[t0,tf],level='l2',datatype='mag_RTN_1min',username=fields_id,password=fields_id,last_version=True)
+    psp.fields(trange=[t0,tf],level='l2',datatype='mag_RTN_1min',username=fields_id,password=fields_id,last_version=True, no_update=True)
     
     mag_data = pys.get_data('psp_fld_l2_mag_RTN_1min')
     
@@ -3516,7 +3516,7 @@ def quiescent_plots(t0='2020-01-29',tf=None,enc=None,enc_radius=65,save_coords=F
     tfp = pys.time_string(carr_lon_time[-1])
 
     
-    psp.fields(trange=[t0p,tfp], datatype='ephem_spp_hg', level='l1',username=fields_id,password=fields_pass,last_version=True) #going to be used to plot parker position
+    psp.fields(trange=[t0p,tfp], datatype='ephem_spp_hg', level='l1',username=fields_id,password=fields_pass,last_version=True, no_update=True) #going to be used to plot parker position
     pos_data = pys.get_data('position')
     
     pos_data_arr = pos_data[1]
@@ -4227,7 +4227,7 @@ def fit_parker_solution(t0='2020-01-29',tf=None,enc=None,save=True,plot=True,rli
     
     #------position data importing------#
 
-    psp.fields(trange=[t0,tf], datatype='ephem_spp_hg', level='l1',username=fields_id,password=fields_pass,last_version=True) #going to be used to plot parker position
+    psp.fields(trange=[t0,tf], datatype='ephem_spp_hg', level='l1',username=fields_id,password=fields_pass,last_version=True, no_update=True) #going to be used to plot parker position
     pos_data = pys.get_data('position')
     
     pos_time_arr = pos_data[0]
@@ -4246,7 +4246,7 @@ def fit_parker_solution(t0='2020-01-29',tf=None,enc=None,save=True,plot=True,rli
     
     #----SPC velocity data importing-----#  
     
-    psp.spc(trange=[t0,tf],level='L3',username=sweap_id,password=sweap_pass,last_version=True)
+    psp.spc(trange=[t0,tf],level='L3',username=sweap_id,password=sweap_pass,last_version=True, no_update=True)
         
     spc_data = pys.get_data('psp_spc_vp_fit_RTN')
     
@@ -4292,7 +4292,7 @@ def fit_parker_solution(t0='2020-01-29',tf=None,enc=None,save=True,plot=True,rli
     
     #------SPI velocity data importing------# 
     
-    psp.spi(trange=[t0,tf],level='L3',datatype='spi_sf00',username=sweap_id,password=sweap_pass,last_version=True)
+    psp.spi(trange=[t0,tf],level='L3',datatype='spi_sf00',username=sweap_id,password=sweap_pass,last_version=True, no_update=True)
 
     vel_data = pys.get_data('psp_spi_VEL_RTN_SUN')
     

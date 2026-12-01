@@ -320,7 +320,7 @@ def t_r_plot(enc='all',enc_radius=67,atype='v'):
         
         # if i in [1]: #choose encounters for which to use SPC instead of SPAN. In this case, the first orbit family: Enc 1-3
 
-        #     psp.spc(trange=[t0,tf], level='L3')
+        #     psp.spc(trange=[t0,tf], level='L3', no_update=True)
         #     vel_data = pys.get_data('vp_fit_RTN')
         
         if atype in ptypes:
@@ -328,13 +328,13 @@ def t_r_plot(enc='all',enc_radius=67,atype='v'):
             
             # if i in [1]: #choose encounters for which to use SPC instead of SPAN. In this case, the first orbit family: Enc 1-3
 
-            #     psp.spc(trange=[t0,tf], level='L3')
+            #     psp.spc(trange=[t0,tf], level='L3', no_update=True)
             #     vel_data = pys.get_data('vp_fit_RTN')
             
             # breakpoint()
             
-            psp.spi(trange=[t0,tf],level='L3',datatype='spi_sf00',username=sweap_id,password=sweap_pass,last_version=True)
-            psp.spc(trange=[t0,tf],level='L3',username=sweap_id,password=sweap_pass,last_version=True)
+            psp.spi(trange=[t0,tf],level='L3',datatype='spi_sf00',username=sweap_id,password=sweap_pass,last_version=True, no_update=True)
+            psp.spc(trange=[t0,tf],level='L3',username=sweap_id,password=sweap_pass,last_version=True, no_update=True)
             # vel_data = pys.get_data('VEL_RTN_SUN')
             
             if atype in ['panis','ptpar','ptper']:
@@ -558,7 +558,7 @@ def t_r_plot(enc='all',enc_radius=67,atype='v'):
                 data_arr = dens_data[1]
             
         elif atype in etypes:
-            # psp.spe(trange=[t0,tf],level='L3',datatype='spi_sf00')
+            # psp.spe(trange=[t0,tf],level='L3',datatype='spi_sf00', no_update=True)
             
             temp_path = str(Path('~/Documents/psp_electrons/').expanduser())
             temp_file = 'coret_e1toe8.tplot'
@@ -594,7 +594,7 @@ def t_r_plot(enc='all',enc_radius=67,atype='v'):
                 
         
         elif atype in qtntypes:
-            psp.fields(trange=[t0,tf],datatype='sqtn_rfs_V1V2',level='l3',last_version=True)
+            psp.fields(trange=[t0,tf],datatype='sqtn_rfs_V1V2',level='l3',last_version=True, no_update=True)
             
             dens_data = pys.get_data('electron_density')
             temp_data = pys.get_data('electron_core_temperature')
@@ -616,7 +616,7 @@ def t_r_plot(enc='all',enc_radius=67,atype='v'):
             
             if i in [1]:
 
-                psp.spc(trange=[t0,tf], level='L3',username=sweap_id,password=sweap_pass,last_version=True)
+                psp.spc(trange=[t0,tf], level='L3',username=sweap_id,password=sweap_pass,last_version=True, no_update=True)
                 vel_data = pys.get_data('psp_spc_vp_fit_RTN')
                 
                 vel_time_arr = vel_data[0]
@@ -643,7 +643,7 @@ def t_r_plot(enc='all',enc_radius=67,atype='v'):
                 
             else:
                 
-                psp.spi(trange=[t0,tf],level='L3',datatype='spi_sf00',username=sweap_id,password=sweap_pass,last_version=True)
+                psp.spi(trange=[t0,tf],level='L3',datatype='spi_sf00',username=sweap_id,password=sweap_pass,last_version=True, no_update=True)
                 vel_data_spi = pys.get_data('psp_spi_VEL_RTN_SUN')
                 vel_time_arr_spi = vel_data_spi[0]
                 vel_data_arr_spi = vel_data_spi[1]
@@ -656,7 +656,7 @@ def t_r_plot(enc='all',enc_radius=67,atype='v'):
                 
                 V_mag_spi = np.sqrt(spi_r_data**2+spi_t_data**2+spi_n_data**2)
                 
-                psp.spc(trange=[t0,tf], level='L3',username=sweap_id,password=sweap_pass,last_version=True)
+                psp.spc(trange=[t0,tf], level='L3',username=sweap_id,password=sweap_pass,last_version=True, no_update=True)
                 vel_data_spc = pys.get_data('psp_spc_vp_fit_RTN')
                 vel_time_arr_spc = vel_data_spc[0]
                 vel_data_arr_spc = vel_data_spc[1]
@@ -751,11 +751,11 @@ def t_r_plot(enc='all',enc_radius=67,atype='v'):
             # # breakpoint()
             # if i in [1]: #choose encounters for which to use SPC instead of SPAN. In this case, the first orbit family: Enc 1-3
 
-            #     psp.spc(trange=[t0,tf], level='L3',last_version=True,username=sweap_id,password=sweap_pass)
+            #     psp.spc(trange=[t0,tf], level='L3',last_version=True,username=sweap_id,password=sweap_pass, no_update=True)
             #     vel_data = pys.get_data('psp_spc_vp_fit_RTN')
             
             # else:
-            #     psp.spi(trange=[t0,tf],level='L3',datatype='spi_sf00',last_version=True,username=sweap_id,password=sweap_pass)
+            #     psp.spi(trange=[t0,tf],level='L3',datatype='spi_sf00',last_version=True,username=sweap_id,password=sweap_pass, no_update=True)
             #     vel_data = pys.get_data('psp_spi_VEL_RTN_SUN')
             
             
@@ -782,7 +782,7 @@ def t_r_plot(enc='all',enc_radius=67,atype='v'):
         
         shape_arr.append(time_arr.shape)
         
-        psp.fields(trange=[t0,tf], datatype='ephem_spp_hg', level='l1',last_version=True,username=fields_id,password=fields_pass)
+        psp.fields(trange=[t0,tf], datatype='ephem_spp_hg', level='l1',last_version=True,username=fields_id,password=fields_pass, no_update=True)
         pos_data = pys.get_data('position') #retrieve PSP position data from tplot variable
         
         
@@ -1164,7 +1164,7 @@ def t_anis_beta(enc='all',enc_radius=40):
         t0 = pys.time_string(time_select[0])
         tf = pys.time_string(time_select[-1])
         
-        psp.spi(trange=[t0,tf],level='L3',datatype='spi_sf00',last_version=True,username=sweap_id,password=sweap_pass)
+        psp.spi(trange=[t0,tf],level='L3',datatype='spi_sf00',last_version=True,username=sweap_id,password=sweap_pass, no_update=True)
         
         # temp_data = pys.get_data('psp_spi_TEMP')
         # temp_time_arr = temp_data[0]
@@ -2507,7 +2507,7 @@ def quiescent_histograms(enc='all',enc_radius=45,plot='all',dtype='ion_anis',com
                     tf = '2023-03-23'
                 
                 if ii==0:
-                    psp.spi(trange=[t0,tf],level='L3',datatype='spi_sf00',last_version=True,username=sweap_id,password=sweap_pass)
+                    psp.spi(trange=[t0,tf],level='L3',datatype='spi_sf00',last_version=True,username=sweap_id,password=sweap_pass, no_update=True)
             
                     pos_data = pys.get_data('psp_spi_SUN_DIST')
                     pos_time_arr = pos_data[0]
@@ -3311,7 +3311,7 @@ def dura_r_plot(enc='all',enc_radius=67):
         t0 = pys.time_string(time_select[0])
         tf = pys.time_string(time_select[-1])
         
-        psp.fields(trange=[t0,tf], datatype='ephem_spp_hg', level='l1',last_version=True)
+        psp.fields(trange=[t0,tf], datatype='ephem_spp_hg', level='l1',last_version=True, no_update=True)
         pos_data = pys.get_data('position') #retrieve PSP position data from tplot variable
         
         
@@ -4431,7 +4431,7 @@ def quiescent_volume(enc='all',enc_radius=65):
         tf = pys.time_string(time_select[-1])
         
         pys.del_data()
-        psp.spi(trange=[t0,tf],level='L3',datatype='spi_sf00',username=sweap_id,password=sweap_pass,last_version=True)
+        psp.spi(trange=[t0,tf],level='L3',datatype='spi_sf00',username=sweap_id,password=sweap_pass,last_version=True, no_update=True)
         
         pos_data = pys.get_data('psp_spi_SUN_DIST')
         pos_time = pos_data[0]
@@ -4954,7 +4954,7 @@ def quiet_ham(enc=11,enc_radius=55,save=False):
         tf_mag = pys.time_string(tf_max)
         
         #-----load mag data?-----#
-        psp.fields(trange=[t0_mag,tf_mag], datatype='mag_RTN_4_Sa_per_Cyc',username=fields_id,password=fields_pass, level='l2',last_version=True)
+        psp.fields(trange=[t0_mag,tf_mag], datatype='mag_RTN_4_Sa_per_Cyc',username=fields_id,password=fields_pass, level='l2',last_version=True, no_update=True)
         mag_data = pys.get_data('psp_fld_l2_mag_RTN_4_Sa_per_Cyc')
         mag_time = mag_data[0]
         Br = mag_data[1][:,0]
