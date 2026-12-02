@@ -205,7 +205,7 @@ def t_r_plot(enc='all',enc_radius=67,atype='v'):
     
     
     #----------------------Organizing CSVs for in Data-------------------------#
-    csv_path = str(Path(CONFIG['region_data_dir']).expanduser())
+    csv_path = str(Path(CONFIG['region_data_dir']).expanduser()) + '/'
     # csv_names = os.listdir(csv_path)
     # csv_names.remove('.DS_Store')
     
@@ -1311,7 +1311,7 @@ def brazil(enc='no 1',enc_radius=45,plot='all'):
     #kb = 1.380649*10e-23 #boltzmann constant, J/K
     
     #----------------------Organizing CSVs for in Data-------------------------#
-    csv_path = str(Path(CONFIG['region_data_dir']).expanduser())
+    csv_path = str(Path(CONFIG['region_data_dir']).expanduser()) + '/'
     # csv_names = os.listdir(csv_path)
     # csv_names.remove('.DS_Store')
     
@@ -2194,7 +2194,7 @@ def quiescent_histograms(enc='all',enc_radius=45,plot='all',dtype='ion_anis',com
     
     #----------------------Organizing CSVs for in Data-------------------------#
     
-    csv_path = str(Path(CONFIG['region_data_dir']).expanduser())
+    csv_path = str(Path(CONFIG['region_data_dir']).expanduser()) + '/'
     
     #------------------cut out bad SPAN times------------------#
     
@@ -3218,7 +3218,7 @@ def dura_r_plot(enc='all',enc_radius=67):
     
         
     #----------------------Organizing CSVs for in Data-------------------------#
-    csv_path = str(Path(CONFIG['region_data_dir']).expanduser())
+    csv_path = str(Path(CONFIG['region_data_dir']).expanduser()) + '/'
     csv_names = os.listdir(csv_path)
     csv_names.remove('.DS_Store')
     
@@ -4354,7 +4354,7 @@ def quiescent_volume(enc='all',enc_radius=65):
     
     #----------------------Organizing CSVs for in Data-------------------------#
 
-    csv_path = str(Path(CONFIG['region_data_dir']).expanduser())
+    csv_path = str(Path(CONFIG['region_data_dir']).expanduser()) + '/'
     # csv_names = os.listdir(csv_path)
     # csv_names.remove('.DS_Store')
     
@@ -4563,7 +4563,7 @@ def quiescent_volume(enc='all',enc_radius=65):
 def quiescent_list(lower=20,upper=30,nrand = None):
     
     #----------------------Organizing CSVs for in Data-------------------------#
-    csv_path = str(Path(CONFIG['region_data_dir']).expanduser())
+    csv_path = str(Path(CONFIG['region_data_dir']).expanduser()) + '/'
     csv_names = os.listdir(csv_path)
     # csv_names.remove('.DS_Store')
     csv_names = [s for s in csv_names if 'raw' in s]
