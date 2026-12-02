@@ -129,6 +129,43 @@ def group_zeros(array):
     
     return groups
 
+def good_span_times_all(max_enc=60):
+    """(start, end) time pairs where the saved SPAN quality flag is good (< 2).
+
+    Reads every SPAN_SPC_QTN_flags_enc_N.cdf that exists in ~/Documents/SPAN Checks/
+    (encounters 1..max_enc) rather than a fixed encounter range, so newer
+    encounters are not silently cut as bad SPAN data.
+    """
+    span_dir = str(Path('~/Documents/SPAN Checks/').expanduser()) + '/'
+    good_times = []
+    for enc_num in range(1, max_enc+1):
+        flag_file = span_dir+'SPAN_SPC_QTN_flags_enc_'+str(enc_num)+'.cdf'
+        if not os.path.isfile(flag_file):
+            continue
+        pys.tplot_restore(flag_file)
+        qtn_flag_data = pys.get_data('SPAN_qual_flag')
+        qtn_flag_time = qtn_flag_data[0]
+        qtn_flag = qtn_flag_data[1]
+        for edge in group_zeros(qtn_flag<2):
+            good_times.append((qtn_flag_time[edge[0]], qtn_flag_time[edge[1]]))
+        pys.del_data()
+    return good_times
+
+def encs_with_thermal_products(enc):
+    """Keep only the encounters that have a saved ion thermal products file.
+
+    A failed tplot_restore leaves the previous encounter's variables in memory,
+    so a missing file would otherwise silently plot the wrong encounter's data.
+    """
+    prod_dir = str(Path('~/Documents/Temperature Products/Ions v1/').expanduser()) + '/'
+    keep = [e for e in enc if os.path.isfile(prod_dir+'enc_'+str(e)+'_ion_thermal_products.cdf')]
+    missing = [e for e in enc if e not in keep]
+    if missing:
+        print('WARNING: no ion thermal products for encounter(s) '+str(missing)+'; skipping them.')
+    if not keep:
+        raise FileNotFoundError('No ion thermal products found for encounters '+str(list(enc)))
+    return keep
+
 def brazil_text():
     
     brazil_list = ['            ▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒░░▒▒░░▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒          ',\
@@ -187,6 +224,8 @@ def delete_contour(CS,r):
             # I'm using a simple estimation for the diameter based on the
             #    x and y diameter...
             verts = path.vertices # (N,2)-shape array of contour line coordinates
+            if len(verts) == 0: # empty contour level (no data at that density) has nothing to delete
+                continue
             diameter = np.max(verts.max(axis=0) - verts.min(axis=0))
             
             
@@ -1362,7 +1401,10 @@ def brazil(enc='no 1',enc_radius=45,plot='all'):
     else:
         title_mod = 'for Encounters '+str(enc[0])+' thru '+str(enc[-1])
     
-    # breakpoint()
+    enc_kept = encs_with_thermal_products(enc)
+    if enc_kept != list(enc):
+        enc = enc_kept
+        title_mod = 'for Encounters '+str(enc[0])+' thru '+str(enc[-1])
     
     filelist_new = [filelist[i-1] for i in enc]
     
@@ -2205,82 +2247,7 @@ def quiescent_histograms(enc='all',enc_radius=45,plot='all',dtype='ion_anis',com
     # span_flag_av = []
     # span_flag_ratio = []
     # span_rad = []
-    good_span_times = []
-    
-    for pepe in range(1,19):
-    
-        span_check_savename = 'SPAN_ion_fov_flags_enc_'+str(pepe)+'.cdf'
-        # span_check_savename = 'SPAN_ion_fov_flags_enc_15.cdf'
-        span_check_savepath = str(Path('~/Documents/SPAN Checks/FOV flags/').expanduser()) + '/'
-        
-        pys.tplot_restore(span_check_savepath+span_check_savename)
-    
-        # fov_flag_exact = pys.get_data('phi_fov')
-        # fov_time = fov_flag_exact[0]
-        # fov_flag = fov_flag_exact[1]
-        
-        fov_flag_average = pys.get_data('phi_fov_average')
-        fov_av_time = fov_flag_average[0]
-        fov_flag_av = fov_flag_average[1]
-        
-        # fov_flag_ratio = pys.get_data('phi_fov_ratio')
-        # fov_av_time = fov_flag_ratio[0]
-        # fov_ratio_av = fov_flag_ratio[1]
-        
-        # rad = pys.get_data('psp_radial_dist_Rs')
-        # rad_time = rad[0]
-        # rad_Rs = rad[1]
-        
-        # span_time.append(fov_time)
-        # span_flag.append(fov_flag)
-        # span_flag_av.append(fov_flag_av)
-        # span_flag_ratio.append(fov_ratio_av)
-        # span_rad.append(rad_Rs)
-        
-        span_qtn_check_savename = 'SPAN_SPC_QTN_flags_enc_'+str(pepe)+'.cdf'
-        # span_check_savename = 'SPAN_ion_fov_flags_enc_15.cdf'
-        span_qtn_check_savepath = str(Path('~/Documents/SPAN Checks/').expanduser()) + '/'
-        
-        pys.tplot_restore(span_qtn_check_savepath+span_qtn_check_savename)
-        
-        qtn_flag_data = pys.get_data('SPAN_qual_flag')
-        qtn_flag_time = qtn_flag_data[0]
-        qtn_flag = qtn_flag_data[1]
-        
-        # FOV_where = np.where(fov_flag_av==0)
-        # FOV_where = FOV_where[0]
-        
-        # good_fov = qtn_flag_time[FOV_where]
-        
-        # qtn_in_where = np.where(np.isin(qtn_flag_time,good_fov))
-        # qtn_in_where = qtn_in_where[0]
-        
-        # add one to places where FOV is good to make sure that the score for good FOV is 2.
-        # qtn_flag[qtn_in_where]+=1 
-        
-        # print(pepe," : ",qtn_flag.max()," : ", fov_flag_av.max())
-        
-        # if pepe > 2:
-            # breakpoint()
-        
-        good_where = qtn_flag<2
-        
-        #a little confusing but I'm grouping the zeros so I actually want to invert my bool array to have good times be 0s
-        # good_flip = 1-good_where
-        
-        edge_indices = group_zeros(good_where)
-        
-        # edge_times = []
-        for i in edge_indices:
-            t0s = qtn_flag_time[i[0]]
-            tfs = qtn_flag_time[i[1]]
-            
-            # edge_times.append((t0,tf))
-            
-            good_span_times.append((t0s,tfs))
-        
-        
-        pys.del_data()
+    good_span_times = good_span_times_all()
     # breakpoint()
     #--------------------------Start importing PSP Data-----------------------------#
     
@@ -2320,8 +2287,17 @@ def quiescent_histograms(enc='all',enc_radius=45,plot='all',dtype='ion_anis',com
     #         print()
     #         raise
     
-    # dcheck = 'ion_thermal'
-    dcheck = 'ion_bulk'
+    # Which data product each dtype is read from: the saved ion thermal
+    # products ('ion_thermal') or the SPAN-i moments loaded on the fly ('ion_bulk').
+    thermal_dtypes = ('ion_anis', 'ion_beta_par', 'ion_beta_perp', 'alf_vel')
+    bulk_dtypes = ('ion_dens', 'bulk_vel', 'ion_temp', 'mag_mag')
+    
+    dtype_list_check = [dtype] if type(dtype) == str else list(dtype)
+    if any(d in thermal_dtypes for d in dtype_list_check):
+        enc_kept = encs_with_thermal_products(enc)
+        if enc_kept != list(enc):
+            enc = enc_kept
+            title_mod = 'for Encounters '+str(enc[0])+' thru '+str(enc[-1])
 
     time_full = np.array([])
     q_time_full = np.array([])
@@ -2423,6 +2399,14 @@ def quiescent_histograms(enc='all',enc_radius=45,plot='all',dtype='ion_anis',com
         units = []
         
         for ii in range(len(dtype)):
+            
+            if dtype[ii] in thermal_dtypes:
+                dcheck = 'ion_thermal'
+            elif dtype[ii] in bulk_dtypes:
+                dcheck = 'ion_bulk'
+            else:
+                raise ValueError(dtype[ii]+" is not a valid dtype. Valid keys are "
+                                 +str(thermal_dtypes+bulk_dtypes))
             
             if dcheck == 'ion_thermal':
             
@@ -3386,82 +3370,7 @@ def brazil_analysis(span_cut=True, bin_num=28): #made a seperate plotting routin
     # span_flag_av = []
     # span_flag_ratio = []
     # span_rad = []
-    good_span_times = []
-    
-    for pepe in range(1,23):
-    
-        span_check_savename = 'SPAN_ion_fov_flags_enc_'+str(pepe)+'.cdf'
-        # span_check_savename = 'SPAN_ion_fov_flags_enc_15.cdf'
-        span_check_savepath = str(Path('~/Documents/SPAN Checks/FOV flags/').expanduser()) + '/'
-        
-        pys.tplot_restore(span_check_savepath+span_check_savename)
-    
-        # fov_flag_exact = pys.get_data('phi_fov')
-        # fov_time = fov_flag_exact[0]
-        # fov_flag = fov_flag_exact[1]
-        
-        fov_flag_average = pys.get_data('phi_fov_average')
-        fov_av_time = fov_flag_average[0]
-        fov_flag_av = fov_flag_average[1]
-        
-        # fov_flag_ratio = pys.get_data('phi_fov_ratio')
-        # fov_av_time = fov_flag_ratio[0]
-        # fov_ratio_av = fov_flag_ratio[1]
-        
-        # rad = pys.get_data('psp_radial_dist_Rs')
-        # rad_time = rad[0]
-        # rad_Rs = rad[1]
-        
-        # span_time.append(fov_time)
-        # span_flag.append(fov_flag)
-        # span_flag_av.append(fov_flag_av)
-        # span_flag_ratio.append(fov_ratio_av)
-        # span_rad.append(rad_Rs)
-        
-        span_qtn_check_savename = 'SPAN_SPC_QTN_flags_enc_'+str(pepe)+'.cdf'
-        # span_check_savename = 'SPAN_ion_fov_flags_enc_15.cdf'
-        span_qtn_check_savepath = str(Path('~/Documents/SPAN Checks/').expanduser()) + '/'
-        
-        pys.tplot_restore(span_qtn_check_savepath+span_qtn_check_savename)
-        
-        qtn_flag_data = pys.get_data('SPAN_qual_flag')
-        qtn_flag_time = qtn_flag_data[0]
-        qtn_flag = qtn_flag_data[1]
-        
-        # FOV_where = np.where(fov_flag_av==0)
-        # FOV_where = FOV_where[0]
-        
-        # good_fov = qtn_flag_time[FOV_where]
-        
-        # qtn_in_where = np.where(np.isin(qtn_flag_time,good_fov))
-        # qtn_in_where = qtn_in_where[0]
-        
-        # add one to places where FOV is good to make sure that the score for good FOV is 2.
-        # qtn_flag[qtn_in_where]+=1 
-        
-        # print(pepe," : ",qtn_flag.max()," : ", fov_flag_av.max())
-        
-        # if pepe > 2:
-            # breakpoint()
-        
-        good_where = qtn_flag<2
-        
-        #a little confusing but I'm grouping the zeros so I actually want to invert my bool array to have good times be 0s
-        # good_flip = 1-good_where
-        
-        edge_indices = group_zeros(good_where)
-        
-        # edge_times = []
-        for i in edge_indices:
-            t0s = qtn_flag_time[i[0]]
-            tfs = qtn_flag_time[i[1]]
-            
-            # edge_times.append((t0,tf))
-            
-            good_span_times.append((t0s,tfs))
-        
-        
-        pys.del_data()
+    good_span_times = good_span_times_all()
         
 
     #----------------------------------------------------------#
@@ -3888,82 +3797,7 @@ def alf_hist(span_cut=True,save=False):
     # span_flag_av = []
     # span_flag_ratio = []
     # span_rad = []
-    good_span_times = []
-    
-    for pepe in range(1,17):
-    
-        span_check_savename = 'SPAN_ion_fov_flags_enc_'+str(pepe)+'.cdf'
-        # span_check_savename = 'SPAN_ion_fov_flags_enc_15.cdf'
-        span_check_savepath = str(Path('~/Documents/SPAN Checks/FOV flags/').expanduser()) + '/'
-        
-        pys.tplot_restore(span_check_savepath+span_check_savename)
-    
-        # fov_flag_exact = pys.get_data('phi_fov')
-        # fov_time = fov_flag_exact[0]
-        # fov_flag = fov_flag_exact[1]
-        
-        fov_flag_average = pys.get_data('phi_fov_average')
-        fov_av_time = fov_flag_average[0]
-        fov_flag_av = fov_flag_average[1]
-        
-        # fov_flag_ratio = pys.get_data('phi_fov_ratio')
-        # fov_av_time = fov_flag_ratio[0]
-        # fov_ratio_av = fov_flag_ratio[1]
-        
-        # rad = pys.get_data('psp_radial_dist_Rs')
-        # rad_time = rad[0]
-        # rad_Rs = rad[1]
-        
-        # span_time.append(fov_time)
-        # span_flag.append(fov_flag)
-        # span_flag_av.append(fov_flag_av)
-        # span_flag_ratio.append(fov_ratio_av)
-        # span_rad.append(rad_Rs)
-        
-        span_qtn_check_savename = 'SPAN_SPC_QTN_flags_enc_'+str(pepe)+'.cdf'
-        # span_check_savename = 'SPAN_ion_fov_flags_enc_15.cdf'
-        span_qtn_check_savepath = str(Path('~/Documents/SPAN Checks/').expanduser()) + '/'
-        
-        pys.tplot_restore(span_qtn_check_savepath+span_qtn_check_savename)
-        
-        qtn_flag_data = pys.get_data('SPAN_qual_flag')
-        qtn_flag_time = qtn_flag_data[0]
-        qtn_flag = qtn_flag_data[1]
-        
-        # FOV_where = np.where(fov_flag_av==0)
-        # FOV_where = FOV_where[0]
-        
-        # good_fov = qtn_flag_time[FOV_where]
-        
-        # qtn_in_where = np.where(np.isin(qtn_flag_time,good_fov))
-        # qtn_in_where = qtn_in_where[0]
-        
-        # add one to places where FOV is good to make sure that the score for good FOV is 2.
-        # qtn_flag[qtn_in_where]+=1 
-        
-        # print(pepe," : ",qtn_flag.max()," : ", fov_flag_av.max())
-        
-        # if pepe > 2:
-            # breakpoint()
-        
-        good_where = qtn_flag<2
-        
-        #a little confusing but I'm grouping the zeros so I actually want to invert my bool array to have good times be 0s
-        # good_flip = 1-good_where
-        
-        edge_indices = group_zeros(good_where)
-        
-        # edge_times = []
-        for i in edge_indices:
-            t0s = qtn_flag_time[i[0]]
-            tfs = qtn_flag_time[i[1]]
-            
-            # edge_times.append((t0,tf))
-            
-            good_span_times.append((t0s,tfs))
-        
-        
-        pys.del_data()
+    good_span_times = good_span_times_all()
     
     
     fig = plt.figure(figsize=(15,15))
