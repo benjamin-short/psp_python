@@ -129,6 +129,23 @@ def group_zeros(array):
     
     return groups
 
+def points_in_intervals(times, intervals):
+    """Boolean mask of the times that lie strictly inside any (start, end) interval.
+
+    One sorted search over all points, instead of one pass over the whole array per
+    interval. Equivalent to OR-ing (times > start) & (times < end) over the intervals.
+    """
+    times = np.asarray(times, dtype=float)
+    iv = np.asarray(intervals, dtype=float).reshape(-1, 2)
+    if len(iv) == 0 or len(times) == 0:
+        return np.zeros(len(times), dtype=bool)
+    iv = iv[np.argsort(iv[:, 0], kind='stable')]
+    starts, ends = iv[:, 0], iv[:, 1]
+    latest_end = np.maximum.accumulate(ends)           # furthest end among intervals starting so far
+    k = np.searchsorted(starts, times, side='left') - 1  # last interval that starts before each point
+    return (k >= 0) & (times < latest_end[np.clip(k, 0, None)])
+
+
 def good_span_times_all(max_enc=60):
     """(start, end) time pairs where the saved SPAN quality flag is good (< 2).
 
@@ -2877,51 +2894,19 @@ def quiescent_histograms(enc='all',enc_radius=45,plot='all',dtype='ion_anis',com
                 
                 if span_cut and d_label != '|B| Magnitude':
                     
-                    q_data_rad_bins_tmp = np.array([])
-                    non_q_data_rad_bins_tmp = np.array([])
-                    q_time_dif_rad_bins_tmp = np.array([])
-
-                    # breakpoint()
-                    q_counts_new = 0
-                    for memes in good_span_times:
-                        t0 = memes[0]
-                        tf = memes[1]
-                        
-                        q_span_where = np.where((q_times_rad_bins>t0)&(q_times_rad_bins<tf))
-                        q_span_where = q_span_where[0]
-                        
-                        # print(q_span_where)
-                        
-                        non_q_span_where = np.where((non_q_times_rad_bins>t0)&(non_q_times_rad_bins<tf))
-                        non_q_span_where = non_q_span_where[0]
-                        
-                        if len(q_span_where) != 0:
-                        
-                            q_data_rad_bins_tmp = np.append(q_data_rad_bins_tmp,q_data_rad_bins[q_span_where])
-                            q_time_dif_rad_bins_tmp = np.append(q_time_dif_rad_bins_tmp,q_time_dif_rad_bins[q_span_where])
-                   
-                        if len(non_q_span_where) != 0:
-                            
-                            non_q_data_rad_bins_tmp = np.append(non_q_data_rad_bins_tmp,non_q_data_rad_bins[non_q_span_where])
-                            
-                        
-                        # breakpoint()
-                        for jj in range(len(q_rad_starts)):
-                            
-                            if ((q_rad_starts[jj]>t0)&(q_rad_starts[jj]<tf)) or ((q_rad_ends[jj]>t0)&(q_rad_ends[jj]<tf)):
-                                
-                                if q_counts_new == len(q_rad_starts): 
-                                    pass #just means that all quiescent regions are contributing after cutting for SPAN.
-                                         #Passing here avoids double counting as quiescent regions can span *ba dn tsst* two good portions of SPAN but be chopped in the middle.
-                                else:
-                                    q_counts_new+=1
-                                
+                    q_keep = points_in_intervals(q_times_rad_bins, good_span_times)
+                    non_q_keep = points_in_intervals(non_q_times_rad_bins, good_span_times)
+                    # region count: (interval, region) pairs with a region edge strictly inside the
+                    # interval, capped at the number of regions (same rule as the old per-interval loop)
+                    span_iv = np.asarray(good_span_times, dtype=float).reshape(-1,2)
+                    start_inside = (q_rad_starts[None,:] > span_iv[:,0:1]) & (q_rad_starts[None,:] < span_iv[:,1:2])
+                    end_inside = (q_rad_ends[None,:] > span_iv[:,0:1]) & (q_rad_ends[None,:] < span_iv[:,1:2])
+                    q_counts_new = min(len(q_rad_starts), int(np.sum(start_inside | end_inside)))
                     
-                        
-                    q_data_rad_bins = q_data_rad_bins_tmp
-                    non_q_data_rad_bins = non_q_data_rad_bins_tmp
+                    q_data_rad_bins = q_data_rad_bins[q_keep]
+                    non_q_data_rad_bins = non_q_data_rad_bins[non_q_keep]
                     q_range_num = q_counts_new
-                    q_time_dif_rad_bins = q_time_dif_rad_bins_tmp
+                    q_time_dif_rad_bins = q_time_dif_rad_bins[q_keep]
                 
                 
                 q_inf_where = np.where(q_data_rad_bins != np.inf)
@@ -3543,49 +3528,16 @@ def brazil_analysis(span_cut=True, bin_num=28): #made a seperate plotting routin
         
         if span_cut:
             
-            q_anis_rad_bins_tmp = np.array([])
-            q_beta_rad_bins_tmp = np.array([])
-            q_alfvenicity_rad_bins_tmp = np.array([])
-            q_t_perp_rad_bins_tmp = np.array([])
-            
-            non_q_anis_rad_bins_tmp = np.array([])
-            non_q_beta_rad_bins_tmp = np.array([])
-            non_q_alfvenicity_rad_bins_tmp = np.array([])
-            non_q_t_perp_rad_bins_tmp = np.array([])
-            
-            for memes in good_span_times:
-                t0 = memes[0]
-                tf = memes[1]
-                
-                q_span_where = np.where((q_times_rad_bins>t0)&(q_times_rad_bins<tf))
-                q_span_where = q_span_where[0]
-                
-                non_q_span_where = np.where((non_q_times_rad_bins>t0)&(non_q_times_rad_bins<tf))
-                non_q_span_where = non_q_span_where[0]
-                
-                if len(q_span_where) != 0:
-                
-                    q_anis_rad_bins_tmp = np.append(q_anis_rad_bins_tmp,q_anis_rad_bins[q_span_where])
-                    q_beta_rad_bins_tmp = np.append(q_beta_rad_bins_tmp,q_beta_rad_bins[q_span_where])
-                    q_alfvenicity_rad_bins_tmp = np.append(q_alfvenicity_rad_bins_tmp,q_alfvenicity_rad_bins[q_span_where])
-                    q_t_perp_rad_bins_tmp = np.append(q_t_perp_rad_bins_tmp,q_t_perp_rad_bins[q_span_where])
-           
-                if len(non_q_span_where) != 0:
-                    
-                    non_q_anis_rad_bins_tmp = np.append(non_q_anis_rad_bins_tmp,non_q_anis_rad_bins[non_q_span_where])
-                    non_q_beta_rad_bins_tmp = np.append(non_q_beta_rad_bins_tmp,non_q_beta_rad_bins[non_q_span_where])
-                    non_q_alfvenicity_rad_bins_tmp = np.append(non_q_alfvenicity_rad_bins_tmp,non_q_alfvenicity_rad_bins[non_q_span_where])
-                    non_q_t_perp_rad_bins_tmp = np.append(non_q_t_perp_rad_bins_tmp,non_q_t_perp_rad_bins[non_q_span_where])
-                
-            q_anis_rad_bins = q_anis_rad_bins_tmp
-            q_beta_rad_bins = q_beta_rad_bins_tmp
-            q_alfvenicity_rad_bins = q_alfvenicity_rad_bins_tmp
-            q_t_perp_rad_bins = q_t_perp_rad_bins_tmp
-            
-            non_q_anis_rad_bins = non_q_anis_rad_bins_tmp
-            non_q_beta_rad_bins = non_q_beta_rad_bins_tmp
-            non_q_alfvenicity_rad_bins = non_q_alfvenicity_rad_bins_tmp
-            non_q_t_perp_rad_bins = non_q_t_perp_rad_bins_tmp
+            q_keep = points_in_intervals(q_times_rad_bins, good_span_times)
+            non_q_keep = points_in_intervals(non_q_times_rad_bins, good_span_times)
+            q_anis_rad_bins = q_anis_rad_bins[q_keep]
+            q_beta_rad_bins = q_beta_rad_bins[q_keep]
+            q_alfvenicity_rad_bins = q_alfvenicity_rad_bins[q_keep]
+            q_t_perp_rad_bins = q_t_perp_rad_bins[q_keep]
+            non_q_anis_rad_bins = non_q_anis_rad_bins[non_q_keep]
+            non_q_beta_rad_bins = non_q_beta_rad_bins[non_q_keep]
+            non_q_alfvenicity_rad_bins = non_q_alfvenicity_rad_bins[non_q_keep]
+            non_q_t_perp_rad_bins = non_q_t_perp_rad_bins[non_q_keep]
         
         
         # breakpoint()

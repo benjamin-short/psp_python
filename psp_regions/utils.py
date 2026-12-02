@@ -459,52 +459,51 @@ def sliding_average(data, window_size, overlap_percentage):
 def rolling_median_time(array, time, window_time, unit='s'):
     """
     Compute rolling median using a fixed time window instead of fixed data points.
-    
+
     Parameters:
     - array: numpy array of data values (can contain NaNs)
-    - time: numpy array of timestamps (same length as array), must be sorted and monotonic
+    - time: numpy array of timestamps (same length as array); need not be sorted
     - window_time: desired window length in time units (e.g., 300 for 5 minutes)
-    - time_unit: 's' (seconds), 'm' (minutes), 'h' (hours), or 'd' (days)
-    
+    - unit: 's' (seconds), 'm' (minutes), 'h' (hours), or 'd' (days)
+
     Returns:
-    - medians: numpy array of rolling medians (same length as input)
+    - medians: numpy array of rolling medians (same length as input). The window is
+      centered on each point and includes both ends. NaNs are ignored in the median,
+      and the result is NaN where more than 25% of the points in the window are NaN.
+
+    Uses pandas time-based rolling windows (cost grows ~N log W) instead of building a
+    mask over the whole array for every point (cost grows ~N^2).
     """
+    array = np.asarray(array)
+    time = np.asarray(time, dtype=float)
     if len(array) != len(time):
         raise ValueError("array and time must have the same length")
-    
+
     # Convert window_time to seconds
     unit_factors = {'s': 1, 'm': 60, 'h': 3600, 'd': 86400}
     if unit not in unit_factors:
         raise ValueError("time_unit must be 's', 'm', 'h', or 'd'")
-    window_sec = window_time * unit_factors[unit]
-    
-    # Calculate dynamic window sizes for each point (centered)
-    medians = np.full_like(array, np.nan, dtype=float)
-    
-    for i in range(len(array)):
-        # Find indices within [t_i - window/2, t_i + window/2]
-        t_center = time[i]
-        t_left = t_center - window_sec / 2
-        t_right = t_center + window_sec / 2
-        
-        # Get indices in the time window (inclusive)
-        mask = (time >= t_left) & (time <= t_right)
-        window_data = array[mask]
-        
-        if len(window_data) == 0:
-            continue
-            
-        # Compute median
-        med = np.nanmedian(window_data)
-        
-        # Check NaN fraction
-        num_nans = np.sum(np.isnan(window_data))
-        if num_nans > len(window_data) / 4:   # > 25% NaNs
-            medians[i] = np.nan
-        else:
-            medians[i] = med
-    
-    return medians
+    window = pd.Timedelta(seconds=float(window_time * unit_factors[unit]))
+
+    if len(array) == 0:
+        return np.full(0, np.nan)
+
+    # pandas needs a sorted index; sort, compute, then restore the input order
+    order = np.argsort(time, kind='stable')
+    series = pd.Series(np.asarray(array, dtype=float)[order],
+                       index=pd.to_datetime(time[order], unit='s'))
+
+    def roll(s):
+        return s.rolling(window, center=True, closed='both')
+
+    medians = roll(series).median().to_numpy(copy=True)
+    nan_count = roll(series.isna().astype(float)).sum().to_numpy()
+    point_count = roll(pd.Series(1.0, index=series.index)).sum().to_numpy()
+    medians[nan_count > point_count / 4] = np.nan   # > 25% NaNs in the window
+
+    out = np.empty(len(medians))
+    out[order] = medians
+    return out
 
 
 def sliding_average_time(data, time, window_time, overlap_percentage=0.5, unit='s'):
