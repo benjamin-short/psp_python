@@ -174,7 +174,9 @@ def sort_list(list1, list2):
     return z
 
 def delete_contour(CS,r):
-    for level in CS.collections:
+    # matplotlib >= 3.10 removed CS.collections; the ContourSet is itself the collection
+    levels = CS.collections if hasattr(CS, 'collections') else [CS]
+    for level in levels:
         
         # breakpoint()
         
@@ -451,7 +453,7 @@ def t_r_plot(enc='all',enc_radius=67,atype='v'):
                 #--------------------------------------------------------------------#
                 
                 span_check_savename = 'SPAN_SPC_QTN_flags'+'_enc_'+str(i)+'.cdf'
-                span_check_savepath = str(Path('~/Documents/SPAN Checks/').expanduser())
+                span_check_savepath = str(Path('~/Documents/SPAN Checks/').expanduser()) + '/'
                 
                 pys.tplot_restore(span_check_savepath+span_check_savename)
             
@@ -560,10 +562,10 @@ def t_r_plot(enc='all',enc_radius=67,atype='v'):
         elif atype in etypes:
             # psp.spe(trange=[t0,tf],level='L3',datatype='spi_sf00', no_update=True)
             
-            temp_path = str(Path('~/Documents/psp_electrons/').expanduser())
+            temp_path = str(Path('~/Documents/psp_electrons/').expanduser()) + '/'
             temp_file = 'coret_e1toe8.tplot'
             
-            drift_path = str(Path('~/Documents/psp_electrons/').expanduser())
+            drift_path = str(Path('~/Documents/psp_electrons/').expanduser()) + '/'
             drift_file = 'coredrift_e1toe8.tplot'
             
             pys.tplot_restore(temp_path+temp_file)
@@ -682,7 +684,7 @@ def t_r_plot(enc='all',enc_radius=67,atype='v'):
                 #--------------------------------------------------------------------#
                 
                 span_check_savename = 'SPAN_SPC_QTN_flags'+'_enc_'+str(i)+'.cdf'
-                span_check_savepath = str(Path('~/Documents/SPAN Checks/').expanduser())
+                span_check_savepath = str(Path('~/Documents/SPAN Checks/').expanduser()) + '/'
                 
                 pys.tplot_restore(span_check_savepath+span_check_savename)
             
@@ -902,7 +904,7 @@ def t_r_plot(enc='all',enc_radius=67,atype='v'):
     
     #----------------------------save data vs r-----------------------------#
     if atype=='ptemp':
-        savepath = str(Path('~/Documents/Temperature Products/Ions vs R v0/').expanduser())
+        savepath = str(Path('~/Documents/Temperature Products/Ions vs R v0/').expanduser()) + '/'
         savename = 'psp_swp_T_vs_R.cdf'
         
         tplot_radial_full = Rfull
@@ -1269,7 +1271,7 @@ def t_anis_beta(enc='all',enc_radius=40):
         
         # breakpoint()
         
-        anis_save_path = str(Path('~/Documents/Temperature Products/Ions v1/').expanduser())
+        anis_save_path = str(Path('~/Documents/Temperature Products/Ions v1/').expanduser()) + '/'
         anis_save_name = 'enc_'+str(i)+'_ion_thermal_products.cdf'
 
         pys.store_data("position_Rs",data={'x':anis_time, 'y':pos_data_arr})
@@ -1434,7 +1436,7 @@ def brazil(enc='no 1',enc_radius=45,plot='all'):
         radius_mod = '<'+str(enc_radius)
         
         
-        anis_save_path = str(Path('~/Documents/Temperature Products/Ions v1/').expanduser())
+        anis_save_path = str(Path('~/Documents/Temperature Products/Ions v1/').expanduser()) + '/'
         anis_save_name = 'enc_'+str(i)+'_ion_thermal_products.cdf'
         
         
@@ -1534,7 +1536,7 @@ def brazil(enc='no 1',enc_radius=45,plot='all'):
                 q_alfvenicity = np.append(q_alfvenicity,alfvenicity[q_where])
                 q_t_perp = np.append(q_t_perp,t_perp[q_where])
         
-        non_where = np.where(~np.in1d(anis_time, q_time))
+        non_where = np.where(~np.isin(anis_time, q_time))
         non_q_time = anis_time[non_where[0]]
         non_q_pos = position[non_where[0]]
         non_q_anis_ben = anis_ben[non_where[0]]
@@ -1860,7 +1862,7 @@ def brazil(enc='no 1',enc_radius=45,plot='all'):
             bins = radial_bins[j]
             
             tplot_savename = 'Brazil_data_'+str(bins[0])+'_to_'+str(bins[1])+'_Rs.cdf'
-            tplot_savepath = str(Path('~/Documents/BrazilPlots/').expanduser())   
+            tplot_savepath = str(Path('~/Documents/BrazilPlots/').expanduser()) + '/'   
             
             q_rad_where = np.where((q_pos_full>bins[0])&(q_pos_full<bins[1]))
             q_rad_where = q_rad_where[0]
@@ -2209,7 +2211,7 @@ def quiescent_histograms(enc='all',enc_radius=45,plot='all',dtype='ion_anis',com
     
         span_check_savename = 'SPAN_ion_fov_flags_enc_'+str(pepe)+'.cdf'
         # span_check_savename = 'SPAN_ion_fov_flags_enc_15.cdf'
-        span_check_savepath = str(Path('~/Documents/SPAN Checks/FOV flags/').expanduser())
+        span_check_savepath = str(Path('~/Documents/SPAN Checks/FOV flags/').expanduser()) + '/'
         
         pys.tplot_restore(span_check_savepath+span_check_savename)
     
@@ -2237,7 +2239,7 @@ def quiescent_histograms(enc='all',enc_radius=45,plot='all',dtype='ion_anis',com
         
         span_qtn_check_savename = 'SPAN_SPC_QTN_flags_enc_'+str(pepe)+'.cdf'
         # span_check_savename = 'SPAN_ion_fov_flags_enc_15.cdf'
-        span_qtn_check_savepath = str(Path('~/Documents/SPAN Checks/').expanduser())
+        span_qtn_check_savepath = str(Path('~/Documents/SPAN Checks/').expanduser()) + '/'
         
         pys.tplot_restore(span_qtn_check_savepath+span_qtn_check_savename)
         
@@ -2424,7 +2426,7 @@ def quiescent_histograms(enc='all',enc_radius=45,plot='all',dtype='ion_anis',com
             
             if dcheck == 'ion_thermal':
             
-                anis_save_path = str(Path('~/Documents/Temperature Products/Ions v1/').expanduser())
+                anis_save_path = str(Path('~/Documents/Temperature Products/Ions v1/').expanduser()) + '/'
                 anis_save_name = 'enc_'+str(i)+'_ion_thermal_products.cdf'
                 
                 pys.tplot_restore(anis_save_path+anis_save_name)
@@ -2494,7 +2496,7 @@ def quiescent_histograms(enc='all',enc_radius=45,plot='all',dtype='ion_anis',com
             
             if dcheck == 'ion_bulk':
                 
-                anis_save_path = str(Path('~/Documents/Temperature Products/Ions/').expanduser())
+                anis_save_path = str(Path('~/Documents/Temperature Products/Ions/').expanduser()) + '/'
                 anis_save_name = 'enc_'+str(i)+'_ion_thermal_products.cdf'
                 
                 # pys.tplot_restore(anis_save_path+anis_save_name)
@@ -2707,7 +2709,7 @@ def quiescent_histograms(enc='all',enc_radius=45,plot='all',dtype='ion_anis',com
         q_data = np.concatenate(q_data,axis=0)
         q_time_dif = np.concatenate(q_dif,axis=0)
         
-        non_where = np.where(~np.in1d(time, q_time))
+        non_where = np.where(~np.isin(time, q_time))
         non_q_time = time[non_where[0]]
         non_q_time_dif = time_dif[non_where[0]]
         non_q_pos = position[non_where[0]]
@@ -3048,7 +3050,7 @@ def quiescent_histograms(enc='all',enc_radius=45,plot='all',dtype='ion_anis',com
         plt.subplots_adjust(wspace=0.02, hspace=0.02)
         
         if save:
-            save_path = str(Path('~/Desktop/Quiescent Region Connectivity/Plots/Histograms/').expanduser())+file_mod+'/'
+            save_path = str(Path('~/Desktop/Quiescent Region Connectivity/Plots/Histograms/').expanduser()) + '/'+file_mod+'/'
             save_name = 'quiescent_'+dtype+'_histogram_'+str(rad_bins[0])+"_to_"+str(rad_bins[1])+'_Rs.png'
             
             if not os.path.exists(save_path):
@@ -3197,7 +3199,7 @@ def quiescent_histograms(enc='all',enc_radius=45,plot='all',dtype='ion_anis',com
             # plt.show()
     
             if save:
-                save_path = str(Path('~/Desktop/Quiescent Region Connectivity/Plots/Histograms/').expanduser())+file_mod+'/in_out/'
+                save_path = str(Path('~/Desktop/Quiescent Region Connectivity/Plots/Histograms/').expanduser()) + '/'+file_mod+'/in_out/'
                 save_name = 'quiescent_'+dtype+'_histogram_'+str(rad_bins[0])+"_to_"+str(rad_bins[1])+'_Rs_in_out.png'
                 
                 if not os.path.exists(save_path):
@@ -3220,7 +3222,8 @@ def dura_r_plot(enc='all',enc_radius=67):
     #----------------------Organizing CSVs for in Data-------------------------#
     csv_path = str(Path(CONFIG['region_data_dir']).expanduser()) + '/'
     csv_names = os.listdir(csv_path)
-    csv_names.remove('.DS_Store')
+    if '.DS_Store' in csv_names:
+        csv_names.remove('.DS_Store')
     
     enc_tag = []
     for i in csv_names:
@@ -3267,7 +3270,7 @@ def dura_r_plot(enc='all',enc_radius=67):
     
     #--------------------------Start importing PSP Data-----------------------------#
     
-    hpos_path = CONFIG['local_data_dir']+'/data/sci/fields/l1/ephem_eclipj2000/full_mission/'
+    hpos_path = CONFIG['local_data_dir']+'/fields/l1/ephem_eclipj2000/full_mission/'
     pys.cdf_to_tplot(hpos_path+'spp_fld_l1_ephem_eclipj2000_20180812_090000_20300101_090000_v43.cdf')
     hpos = pys.get_data('position')
     
@@ -3389,7 +3392,7 @@ def brazil_analysis(span_cut=True, bin_num=28): #made a seperate plotting routin
     
         span_check_savename = 'SPAN_ion_fov_flags_enc_'+str(pepe)+'.cdf'
         # span_check_savename = 'SPAN_ion_fov_flags_enc_15.cdf'
-        span_check_savepath = str(Path('~/Documents/SPAN Checks/FOV flags/').expanduser())
+        span_check_savepath = str(Path('~/Documents/SPAN Checks/FOV flags/').expanduser()) + '/'
         
         pys.tplot_restore(span_check_savepath+span_check_savename)
     
@@ -3417,7 +3420,7 @@ def brazil_analysis(span_cut=True, bin_num=28): #made a seperate plotting routin
         
         span_qtn_check_savename = 'SPAN_SPC_QTN_flags_enc_'+str(pepe)+'.cdf'
         # span_check_savename = 'SPAN_ion_fov_flags_enc_15.cdf'
-        span_qtn_check_savepath = str(Path('~/Documents/SPAN Checks/').expanduser())
+        span_qtn_check_savepath = str(Path('~/Documents/SPAN Checks/').expanduser()) + '/'
         
         pys.tplot_restore(span_qtn_check_savepath+span_qtn_check_savename)
         
@@ -3477,7 +3480,7 @@ def brazil_analysis(span_cut=True, bin_num=28): #made a seperate plotting routin
         bins = radial_bins[j]
         
         tplot_savename = 'Brazil_data_'+str(bins[0])+'_to_'+str(bins[1])+'_Rs.cdf'
-        tplot_savepath = str(Path('~/Documents/BrazilPlots/').expanduser())   
+        tplot_savepath = str(Path('~/Documents/BrazilPlots/').expanduser()) + '/'   
         
         pys.tplot_restore(tplot_savepath+tplot_savename)
 
@@ -3891,7 +3894,7 @@ def alf_hist(span_cut=True,save=False):
     
         span_check_savename = 'SPAN_ion_fov_flags_enc_'+str(pepe)+'.cdf'
         # span_check_savename = 'SPAN_ion_fov_flags_enc_15.cdf'
-        span_check_savepath = str(Path('~/Documents/SPAN Checks/FOV flags/').expanduser())
+        span_check_savepath = str(Path('~/Documents/SPAN Checks/FOV flags/').expanduser()) + '/'
         
         pys.tplot_restore(span_check_savepath+span_check_savename)
     
@@ -3919,7 +3922,7 @@ def alf_hist(span_cut=True,save=False):
         
         span_qtn_check_savename = 'SPAN_SPC_QTN_flags_enc_'+str(pepe)+'.cdf'
         # span_check_savename = 'SPAN_ion_fov_flags_enc_15.cdf'
-        span_qtn_check_savepath = str(Path('~/Documents/SPAN Checks/').expanduser())
+        span_qtn_check_savepath = str(Path('~/Documents/SPAN Checks/').expanduser()) + '/'
         
         pys.tplot_restore(span_qtn_check_savepath+span_qtn_check_savename)
         
@@ -3976,7 +3979,7 @@ def alf_hist(span_cut=True,save=False):
         bins = radial_bins[i]
         
         tplot_savename = 'Brazil_data_'+str(bins[0])+'_to_'+str(bins[1])+'_Rs.cdf'
-        tplot_savepath = str(Path('~/Documents/BrazilPlots/').expanduser())   
+        tplot_savepath = str(Path('~/Documents/BrazilPlots/').expanduser()) + '/'   
         
         pys.tplot_restore(tplot_savepath+tplot_savename)
 
@@ -4296,7 +4299,7 @@ def alf_hist(span_cut=True,save=False):
     plt.subplots_adjust(wspace=0.02, hspace=0.02)
     
     if save:
-        # save_path = str(Path('~/Desktop/Quiescent Region Connectivity/Plots/Histograms/').expanduser())+file_mod+'/'
+        # save_path = str(Path('~/Desktop/Quiescent Region Connectivity/Plots/Histograms/').expanduser()) + '/'+file_mod+'/'
         # save_name = 'quiescent_'+dtype+'_histogram_'+str(rad_bins[0])+"_to_"+str(rad_bins[1])+'_Rs.png'
         
         # if not os.path.exists(save_path):
@@ -4622,7 +4625,7 @@ def quiescent_list(lower=20,upper=30,nrand = None):
         combined_array = np.column_stack((rand_starts, rand_ends))
         
         # Define the file name
-        filepath = str(Path('~/Desktop/').expanduser())
+        filepath = str(Path('~/Desktop/').expanduser()) + '/'
         filename = 'rand_times.csv'
         
         # Write the arrays to a CSV file
@@ -4633,7 +4636,7 @@ def quiescent_list(lower=20,upper=30,nrand = None):
         combined_array = np.column_stack((final_starts, final_ends))
         
         # Define the file name
-        filepath = str(Path('~/Desktop/').expanduser())
+        filepath = str(Path('~/Desktop/').expanduser()) + '/'
         filename = 'saved_times.csv'
         
         # Write the arrays to a CSV file
@@ -4643,7 +4646,7 @@ def quiescent_list(lower=20,upper=30,nrand = None):
     
 def temperature_analysis():
     
-    tplot_path = str(Path('~/Documents/Temperature Products/Ions vs R v0/').expanduser())
+    tplot_path = str(Path('~/Documents/Temperature Products/Ions vs R v0/').expanduser()) + '/'
     tplot_name = 'psp_swp_T_vs_R.cdf'
     
     pys.tplot_restore(tplot_path+tplot_name)
