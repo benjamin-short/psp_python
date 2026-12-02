@@ -199,6 +199,11 @@ where both exist, which gives σ_c near 0.1. If a substitution happens you will 
 `WARNING: replaced non-proton ...` in the log.
 
 Encounters 1–3 have very little valid proton velocity, so their results are sparse or NaN.
+
+**Run time.** With the data already local, encounter 19 takes about 30 s end to end (measured with
+`cProfile`). About 21 s of that is `_load_spi_protons` waiting on SPDF file-list lookups; the rolling
+medians take about 1 s in total and the window sampling about 0.03 s. Run times therefore depend
+mostly on the network, not on the analysis.
 Encounters 25–28 use `rlim=55`.
 
 ## 7. Stage 4: analysis and plots (`quiescent_analysis.py`)
@@ -255,6 +260,14 @@ Arguments are: region set (`radial` or `parker_fixed`), function name, encounter
 and writes figures to `~/Desktop/Quiescent_Analysis_<set>/<function>[_options]/`. It also turns
 off the leftover `breakpoint()` calls (`PYTHONBREAKPOINT=0`) and works around a `pyspedas` 2.x
 incompatibility with older saved `.cdf` variables (missing `overplots_mpl`).
+
+### Speed
+
+The SPAN cuts in `quiescent_histograms` and `brazil_analysis` use `points_in_intervals`, one sorted
+search over all points. The saved SPAN flags contain over 265,000 good intervals, so the earlier
+per-interval loop was very slow. On encounters 20–22, `quiescent_histograms` takes about 9 s and
+`brazil_analysis` about 9 s, down from 70 s and 342 s, with byte-identical figures. `alf_hist` still
+uses the old loop (see open items).
 
 ### Limits to know about
 
@@ -313,6 +326,9 @@ The default for the analysis tools is the radial set. Change it by setting
 * **Encounters 25–42** were added to `config.py`; 25–28 have been run.
 * **Cross helicity** previously loaded alpha-particle files when a server lookup failed; it now
   accepts proton files only.
+* **Performance (December 2026).** `utils.rolling_median_time` now uses pandas time-based windows
+  (same results, no longer quadratic in the number of samples; time need not be sorted), and the
+  SPAN interval cuts use `points_in_intervals`. Results were checked against the earlier code.
 * **`quiescent_analysis`** had path, numpy 2, and matplotlib 3.10 incompatibilities, hard-coded
   SPAN encounter ranges (1–18) that dropped data from later encounters, a default data type that
   never selected a data branch, and a missing-file case that silently reused the previous
@@ -325,4 +341,11 @@ The default for the analysis tools is the radial set. Change it by setting
 * Thermal products for encounters 23–24 do not exist; generating them (`t_anis_beta`, not rerun
   since the refactor) would let those encounters join the Brazil plots.
 * `dura_r_plot` is incomplete.
+* `alf_hist` appends the whole time array to its output on every matching SPAN interval, so the
+  time arrays it builds look wrong. It was left unchanged (and still uses the slow loop) until its
+  intended output is confirmed.
+* Most of the cross-helicity run time is SPDF file-list lookups. A local-first proton load that
+  falls back to the existing proton-only repair would remove it; not implemented.
+* Directly calling the analysis functions in a plain session can hit the `pyspedas` 2.x
+  `overplots_mpl` error; `scripts/run_quiescent_analysis.py` works around it.
 * The ICME wake marker values in `brazil_analysis` are hard-coded.
