@@ -6,7 +6,10 @@ Created on Wed Jul  1 13:32:38 2026
 @author: besh2109
 """
 
+import glob
 import os
+import re
+import time
 from pathlib import Path
 from typing import List, Tuple, Optional, Dict, Any
 
@@ -50,6 +53,49 @@ ICME13_END = pys.time_float('2022-09-07/12:25')
 # =============================================================================
 # HELPER FUNCTIONS
 # =============================================================================
+
+_PROTON_SPI = re.compile(r'psp_swp_spi_sf0[01]', re.IGNORECASE)
+
+
+def _load_spi_protons(t0: str, tf: str, retries: int = 3, wait: float = 10.0) -> None:
+    """Load SPAN-i L3 proton moments for [t0, tf] into tplot, proton files only.
+
+    pyspedas resolves the file list through the SPDF index; when that request
+    fails (common with many parallel workers) it silently falls back to a
+    filename search of the whole local tree, which can return alpha (sf0a)
+    files for the same dates. The returned list is checked here. Any
+    non-proton file is retried, then replaced by the local proton file for
+    that date; if none exists the load raises instead of using the wrong data.
+    """
+    for attempt in range(retries + 1):
+        files = psp.spi(trange=[t0, tf], level='L3', datatype='spi_sf00_l3_mom',
+                        last_version=True, downloadonly=True)
+        bad = [f for f in files if not _PROTON_SPI.search(os.path.basename(f))]
+        if not bad:
+            break
+        if attempt < retries:
+            time.sleep(wait)
+
+    if bad:
+        good = [f for f in files if f not in bad]
+        spi_root = os.path.join(CONFIG['local_data_dir'], 'sweap', 'spi')
+        for f in bad:
+            day = re.search(r'_(\d{8})_v', os.path.basename(f))
+            cands = []
+            if day:
+                cands = sorted(glob.glob(os.path.join(
+                    spi_root, '**', f'psp_swp_spi_sf0[01]*_{day.group(1)}_v*.cdf'), recursive=True))
+            if not cands:
+                raise RuntimeError(f'No proton SPI file for {os.path.basename(f)} '
+                                   f'(pyspedas returned a non-proton file)')
+            print(f'WARNING: replaced non-proton {os.path.basename(f)} with {cands[-1]}')
+            good.append(cands[-1])
+        files = good
+
+    tvars = pys.cdf_to_tplot(sorted(files), prefix='psp_spi_')
+    for name in tvars:
+        pys.time_clip(name, t0, tf, suffix='')
+
 
 def load_quiescent_regions(enc: int) -> pd.DataFrame:
     """Load the quiescent region CSV for a given encounter."""
@@ -310,8 +356,7 @@ def norm_cross_heli2(
         print(t0, tf)
 
         # --- Load data (same as before but cleaner) ---
-        psp.spi(trange=[t0, tf], level='L3', datatype='spi_sf00_l3_mom',
-                last_version=True, time_clip=True)
+        _load_spi_protons(t0, tf)
         dens_t = pys.get_data('psp_spi_DENS')[0]
         dens = pys.get_data('psp_spi_DENS')[1]
         
