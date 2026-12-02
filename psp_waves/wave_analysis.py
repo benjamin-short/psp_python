@@ -10,13 +10,10 @@ import numpy as np
 import pyspedas as pys
 import os
 import pandas as pd
-import pytplot as pyt
 import matplotlib.pyplot as plt
 
-from .config import CONFIG
-from .config import enc_flt
+from .config import output_path
 from .config import per_flt
-from .config import per_dist_lst
 
 def wave_2d_hist(arg=''):
     
@@ -26,18 +23,18 @@ def wave_2d_hist(arg=''):
 
         if i == 0:
             csv_filename = 'harmwave_sorted_master.csv'
-            csv_path='/Users/besh2109/Desktop/psp_islands/wave_data/sorted_csvs/'
-            savepath = '/Users/besh2109/Desktop/psp_islands/wave_data/sorted_csvs/histograms/'
+            csv_path=output_path('psp_islands/wave_data/sorted_csvs/')
+            savepath = output_path('psp_islands/wave_data/sorted_csvs/histograms/')
             savename = 'master_histogram.png'
         else:
             if arg=='sorted':
                 csv_filename = 'enc_'+str(i)+'_harmwave_sorted.csv'
-                csv_path = '/Users/besh2109/Desktop/psp_islands/wave_data/sorted_csvs/Enc'+str(i)+'/'
-                savepath = '/Users/besh2109/Desktop/psp_islands/wave_data/sorted_csvs/histograms/'
+                csv_path = output_path('psp_islands/wave_data/sorted_csvs/Enc')+str(i)+'/'
+                savepath = output_path('psp_islands/wave_data/sorted_csvs/histograms/')
                 savename = 'Enc_'+str(i)+'_f_fce_hist_sorted.png'
             else:
                 csv_filename = 'enc_'+str(i)+'_harmwave_raw.csv'
-                csv_path = '/Users/besh2109/Desktop/psp_islands/wave_data/'
+                csv_path = output_path('psp_islands/wave_data/')
                 savepath = csv_path+'histograms/'
                 savename = 'Enc_'+str(i)+'_f_fce_hist.png'
         
@@ -93,14 +90,14 @@ def py_archipelago(gap_len=120):
         
         if i == 0:
             csv_filename = 'harmwave_sorted_master.csv'
-            csv_path = '/Users/besh2109/Desktop/psp_islands/wave_data/sorted_csvs/'
+            csv_path = output_path('psp_islands/wave_data/sorted_csvs/')
             savename = 'harmwave_master_arch.csv' 
         else:
             csv_filename = 'enc_'+str(i)+'_harmwave_sorted.csv'
-            csv_path = '/Users/besh2109/Desktop/psp_islands/wave_data/sorted_csvs/Enc'+str(i)+'/'
+            csv_path = output_path('psp_islands/wave_data/sorted_csvs/Enc')+str(i)+'/'
             savename = 'enc_'+str(i)+'_harmwave_arch.csv'
             
-        savepath = '/Users/besh2109/Desktop/PSP_epoch/wave_dates/'
+        savepath = output_path('PSP_epoch/wave_dates/')
        
             
         df = pd.read_csv(csv_path+csv_filename)
@@ -178,8 +175,8 @@ def py_archipelago(gap_len=120):
         
         Rs_data = []
         for j in range(len(uniq_dates)):
-            pys.psp.fields(trange=[uniq_dates[j],uniq_next[j]], datatype='ephem_eclipj2000', level='l1') #going to be used to plot parker position
-            pos_data_tmp = pyt.get_data('position')
+            pys.projects.psp.fields(trange=[uniq_dates[j],uniq_next[j]], datatype='ephem_eclipj2000', level='l1') #going to be used to plot parker position
+            pos_data_tmp = pys.get_data('position')
 
             pos_time_tmp = pos_data_tmp[0]
             pos_data_tmp = pos_data_tmp[1]
@@ -228,8 +225,8 @@ def py_archipelago(gap_len=120):
 def wave_hist():
     
     csv_filename = 'harmwave_sorted_master.csv'
-    csv_path='/Users/besh2109/Desktop/psp_islands/wave_data/sorted_csvs/'
-    savepath = '/Users/besh2109/Desktop/psp_islands/wave_data/sorted_csvs/histograms/'
+    csv_path=output_path('psp_islands/wave_data/sorted_csvs/')
+    savepath = output_path('psp_islands/wave_data/sorted_csvs/histograms/')
     savename = 'master_histogram.png'
     
     df = pd.read_csv(csv_path+csv_filename)

@@ -7,7 +7,6 @@ Created on Fri Feb  5 13:43:47 2021
 """
 
 import os
-import cv2
 from pyspedas import time_string
 from pyspedas import time_float
 from datetime import date
@@ -16,9 +15,9 @@ import pandas as pd
 import numpy as np
 import csv
 
+from .config import output_path
 from .config import enc_flt
 from .config import per_flt
-from .config import per_dist_lst
 
 def mylistdir(directory):
     """A specialized version of os.listdir() that ignores files that
@@ -28,6 +27,7 @@ def mylistdir(directory):
             if not (x.startswith('.'))]
 
 def event_find(t0='2018-10-03',view_type=0): #used to find interesting waves
+    import cv2
     
     i_day = time_float(t0)
     min_day = time_float('2018-10-02')
@@ -40,8 +40,8 @@ def event_find(t0='2018-10-03',view_type=0): #used to find interesting waves
         view_fold = 'psp_islands'
         file_suffix = '_isl.png'
     
-    viewpath = '/Users/besh2109/Desktop/'+view_fold
-    savepath = '/Users/besh2109/Desktop/interesting_waves'
+    viewpath = output_path() + '/' + view_fold
+    savepath = output_path('interesting_waves')
     i_min = 0
     index = 1
     while i_day > min_day and i_day < max_day:
@@ -104,8 +104,9 @@ def event_find(t0='2018-10-03',view_type=0): #used to find interesting waves
     cv2.waitKey(1)
     
 def event_sort():   #used to sort interesting wave events by what is interesting about them
+    import cv2
     
-    fold_path = '/Users/besh2109/Desktop/interesting_waves/' #folder path
+    fold_path = output_path('interesting_waves/') #folder path
     tmp_path_list = glob(fold_path+'*/*/')
     tmp_path_list.sort()
     neglect = len(glob(fold_path+'sorted/*'))+1 # specifies only folders with unsorted images.
@@ -216,14 +217,15 @@ def event_sort():   #used to sort interesting wave events by what is interesting
     cv2.waitKey(1)
         
 def wave_sort(arg=''):   #used to sort interesting wave events by what is interesting about them
+    import cv2
     
-    fold_path = '/Users/besh2109/Desktop/psp_islands/waveforms/' #folder path
+    fold_path = output_path('psp_islands/waveforms/') #folder path
     tmp_path_list = glob(fold_path+'*/*/*/')
     
-    csv_filepath = '/Users/besh2109/Desktop/psp_islands/wave_data/'
+    csv_filepath = output_path('psp_islands/wave_data/')
     csv_filename =  []
     
-    csv_unsortpath = '/Users/besh2109/Desktop/psp_islands/wave_data/sorted_csvs/'
+    csv_unsortpath = output_path('psp_islands/wave_data/sorted_csvs/')
     unsort_csv = 'unsorted_waves.csv' #prepare to keep a list of waves we didnt get to.
     
     master_csv = np.zeros((11,))
@@ -347,7 +349,7 @@ def wave_sort(arg=''):   #used to sort interesting wave events by what is intere
             
             csv_arr = np.transpose(master_csv[i_file,:])
             
-            csv_savepath = '/Users/besh2109/Desktop/psp_islands/wave_data/sorted_csvs/Enc'+str(enco[i_file])+'/'
+            csv_savepath = output_path('psp_islands/wave_data/sorted_csvs/Enc')+str(enco[i_file])+'/'
             csv_savename = 'enc_'+str(enco[i_file])+'_harmwave_sorted.csv'
             
             csv_isdir = os.path.isdir(csv_savepath)
@@ -373,7 +375,7 @@ def wave_sort(arg=''):   #used to sort interesting wave events by what is intere
             d.close()
 
             
-            csv_mastersave = '/Users/besh2109/Desktop/psp_islands/wave_data/sorted_csvs/'
+            csv_mastersave = output_path('psp_islands/wave_data/sorted_csvs/')
             csv_master = 'harmwave_sorted_master.csv'
                       
             master_isdir = os.path.isdir(csv_mastersave)

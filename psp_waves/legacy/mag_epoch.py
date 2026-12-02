@@ -50,7 +50,7 @@ win_len = 1
 by_Rs=False
 
 i=0
-enc_num = len(per_flt)
+enc_num = len(Rs_grps) if by_Rs else len(per_flt)
 while i <= enc_num:
     
     Rs = 6.957e5 #solar radius in km
@@ -99,6 +99,12 @@ while i <= enc_num:
             af = np.delete(af,af[:,2]<Rs_grps[i-1][1],0)
         
         if no_enc_7 and i != enc_num: # this portion of code kills events in encounter 7
+            # NOTE: this deletes every row dated in 2021, not just encounter 7's
+            # range (2020-12-01..2021-03-23 in this file's enc_flt), so it also
+            # removes encounter 8 and the 2021 tail of encounter 7; the
+            # i != enc_num guard also skips the filter for the final iteration.
+            # Known pre-existing quirk of the legacy script; no_enc_7 defaults
+            # to False so it is latent.
             dates = list(af[:,0])     # when doing the overview picture w/ all encounters
             for j in range(len(dates)):
                 dates[j] = dates[j][0:4]
@@ -774,4 +780,4 @@ while i <= enc_num:
             #plt.close(fig1)
         #plt.savefig(savepath+savename)
         
-    i+=10
+    i+=1

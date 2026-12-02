@@ -13,19 +13,39 @@ CONFIG = {'local_data_dir': 'psp_data/',
           'public_data_dir': 'https://spdf.gsfc.nasa.gov/pub/data/psp/',
           'secure_data_dir': 'http://research.ssl.berkeley.edu/data/psp/data/sci/'}
 
-"""
-if os.environ.get('PSP_FIELDS_ID'):
-    CONFIG['remote_data_dir'] = 'http://research.ssl.berkeley.edu/data/psp/data/sci/'
-else:
-    print("Fields ID not set, using public data")
-"""
 
-# override local data directory with environment variables
-if os.environ.get('SPEDAS_DATA_DIR'):
-    CONFIG['local_data_dir'] = os.sep.join([os.environ['SPEDAS_DATA_DIR'], 'psp'])
+def get_spedas_data_dir(*parts):
+    """Input data directory rooted at SPEDAS_DATA_DIR (default ~/spedas_data).
 
-if os.environ.get('PSP_DATA_DIR'):
-    CONFIG['local_data_dir'] = os.environ['PSP_DATA_DIR']
+    Note: unlike get_local_data_dir(), this helper does not honor PSP_DATA_DIR;
+    it always resolves the spedas_data root. Callers append psp/... or stereo/...
+    to it directly.
+    """
+    base = os.environ.get('SPEDAS_DATA_DIR') or os.path.join(os.path.expanduser('~'), 'spedas_data')
+    if not parts:
+        return base
+    return os.path.join(base, *parts)
+
+
+def output_path(*parts):
+    """Output directory rooted at PSP_WAVES_OUTPUT_DIR (default ~/Desktop)."""
+    base = os.environ.get('PSP_WAVES_OUTPUT_DIR') or os.path.join(os.path.expanduser('~'), 'Desktop')
+    if not parts:
+        return base
+    return os.path.join(base, *parts)
+
+
+def get_local_data_dir():
+    """Resolve the local data directory, honoring SPEDAS_DATA_DIR / PSP_DATA_DIR.
+
+    Evaluated at call time (not import time) so the package can be imported
+    without any environment configuration.
+    """
+    if os.environ.get('PSP_DATA_DIR'):
+        return os.environ['PSP_DATA_DIR']
+    if os.environ.get('SPEDAS_DATA_DIR'):
+        return os.sep.join([os.environ['SPEDAS_DATA_DIR'], 'psp'])
+    return CONFIG['local_data_dir']
     
     
 enc_flt = [pys.time_float(['2018-08-23 05:51:00','2019-01-20 01:03:00']),# 1

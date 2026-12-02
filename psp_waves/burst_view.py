@@ -7,22 +7,18 @@ Created on Fri Feb 12 09:17:11 2021
 """
 
 import os
-import pyspedas.psp as psp
+import pyspedas.projects.psp as psp
 from pyspedas import time_string
 from pyspedas import time_float
-import pytplot as pyt
+from .config import output_path
+import pyspedas as pys
 import matplotlib.pyplot as plt
 import numpy as np
 from scipy import signal
 from statistics import median
 
 
-def mylistdir(directory):
-    """A specialized version of os.listdir() that ignores files that
-    start with a leading period. To kill .DS_store files."""
-    filelist = os.listdir(directory)
-    return [x for x in filelist
-            if not (x.startswith('.'))]
+from .wave_sort import mylistdir
 
 def unique(list1):
  
@@ -39,9 +35,9 @@ def unique(list1):
 
 def burst_view(folder='vlf_whistler'):
     
-    fold_path = '/Users/benshort/Desktop/interesting_waves/sorted/'+folder+'/' #folder path
+    fold_path = output_path('interesting_waves/sorted/')+folder+'/' #folder path
     
-    savepath = '/Users/benshort/Desktop/bursts/'
+    savepath = output_path('bursts/')
     
     file_list = mylistdir(fold_path)
     file_list.sort()
@@ -75,9 +71,9 @@ def burst_view(folder='vlf_whistler'):
         
         burst = psp.fields(trange=[t0,tf], datatype='dfb_dbm_dvac', level='l2')
         
-        V12_data = pyt.get_data('psp_fld_l2_dfb_dbm_dvac12')
-        V34_data = pyt.get_data('psp_fld_l2_dfb_dbm_dvac34')
-        V5_data = pyt.get_data('psp_fld_l2_dfb_dbm_dvacz')
+        V12_data = pys.get_data('psp_fld_l2_dfb_dbm_dvac12')
+        V34_data = pys.get_data('psp_fld_l2_dfb_dbm_dvac34')
+        V5_data = pys.get_data('psp_fld_l2_dfb_dbm_dvacz')
         
         V12_time_arr = V12_data[0]
         V12_data_arr = V12_data[1]

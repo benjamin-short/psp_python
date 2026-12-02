@@ -6,21 +6,18 @@ Created on Mon Mar  8 11:51:14 2021
 @author: benshort
 
 py_islands finds all islands of four-connected elements in a matrix.
-py_islands returns a matrix the same size as the input matrix, with all of 
-the four-connected elements assigned an arbitrary island number. A second
-return argument is an nx3 matrix.  Each row of this matrix has 
-information about a particular island:  the first column is the island    
-number which corresponds to the numbers in the first return argument, the     
-second column is the number of elements in the island, the third column   
-is the value of the elements in that island (the elements of the input
-matrix).  py_islands will also return a binary matrix with ones in the 
-positions of the elements of the largest four-connected island.  The 
-largest four-connected island is determined first by value; for example  
-if there are 2 islands each with 5 elements, one of which is made up of   
-6's and the other of which is made up of 4's, the island with the 6's  
-will be returned.  In the case where there are 2 islands with the same    
-number of elements and the same value, an arbitrary choice will be 
-returned.
+
+Returns three values:
+  AG  - 2D array, same size as the input, with island numbers in the
+        four-connected regions (0 = background).
+  G   - 2D array, zeros outside the largest four-connected island, and the
+        largest island's number inside it (nonzero = largest island).
+  NSV - 8-row x N-island array, one column per island. Rows are:
+        island number, element count, y_start, y_end, y_range,
+        x_start, x_end, x_range.
+
+The largest four-connected island is the one with the most elements; in the
+case of a tie, an arbitrary choice is returned.
 
 Translated from ISLANDS matlab routine by Matt Fig.
 
@@ -32,21 +29,18 @@ import math
 def islands(a,vmin=None): #requires array input to be a 2 dimensional numpy array, optional argument vmin applies a quick filter.
     
     if len(a.shape) != 2:
-        print("Input array not the correct shape; input must be a 2D array.")
-        print("This input array has dimension:",len(a.shape))
-        AG = [] 
-        G = []
-        NSV = []
-        return AG,G,NSV
-    
-    bool_check = a.max()
-    
-    if bool_check != True or bool_check != 1:
-        if vmin == None:
+        raise ValueError(
+            "Input array must be a 2D array; got {}D".format(len(a.shape))
+        )
+
+    # If the input is not already a 0/1 array, binarize it with a threshold.
+    # Only skip the filter when the array's maximum is exactly 1.
+    if a.max() != 1:
+        if vmin is None:
             vmin = np.nanmedian(a)
-        
-        a = np.where(a <= vmin,np.nan,a) #converts array to boolean array.
-        a = np.where(a > vmin,1,a)            
+
+        a = np.where(a <= vmin, np.nan, a)
+        a = np.where(a > vmin, 1, a)
     
     nrows = a.shape[0]
     ncols = a.shape[1]

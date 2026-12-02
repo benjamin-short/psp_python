@@ -6,35 +6,34 @@ Created on Wed Jan 20 13:27:49 2021
 @author: benshort
 """
 import os
-import pyspedas.psp as psp
+import pyspedas.projects.psp as psp
 import pyspedas as pys
 import matplotlib.pyplot as plt
 import numpy as np
-import pytplot as pyt
-from matplotlib.ticker import (MultipleLocator, AutoMinorLocator)
+
+
 from datetime import date
-from matplotlib import ticker
 from statistics import median
-from mpl_toolkits.axes_grid1 import make_axes_locatable
-import gc
 import math
-import cartopy.crs as ccrs
-import pyspedas.stereo as ste
+
 from matplotlib import gridspec
 
-from matplotlib.ticker import FormatStrFormatter
+from matplotlib.ticker import AutoMinorLocator
 import matplotlib.ticker as mticker
 
-from .config import CONFIG
+from .config import output_path, get_spedas_data_dir
+from .config import get_local_data_dir
 from .config import enc_flt
 from .config import per_flt
-from .config import per_dist_lst
 
-fields_id = os.environ['PSP_FIELDS_ID']
-fields_pass = os.environ['PSP_FIELDS_PW']
-
-sweap_id = os.environ['PSP_SWEAP_ID']
-sweap_pass = os.environ['PSP_SWEAP_PW']
+def _credentials():
+    """Read team credentials from the environment lazily (no import-time side effects)."""
+    return {
+        'fields_id': os.environ.get('PSP_FIELDS_ID'),
+        'fields_pass': os.environ.get('PSP_FIELDS_PW'),
+        'sweap_id': os.environ.get('PSP_SWEAP_ID_BERK') or os.environ.get('PSP_SWEAP_ID'),
+        'sweap_pass': os.environ.get('PSP_SWEAP_PW_BERK') or os.environ.get('PSP_SWEAP_PW'),
+    }
 
 
 class MathTextSciFormatter(mticker.Formatter):
@@ -61,9 +60,15 @@ def auto_plot(fd="2018-10-03",fast=True):
     current_day = date.today().strftime("%Y-%m-%d")
     
     i_day = pys.time_float(first_day)
-    
+
     loop_day = pys.time_float(current_day) - 86400.
-    
+
+    _cred = _credentials()
+    fields_id = _cred['fields_id']
+    fields_pass = _cred['fields_pass']
+    sweap_id = _cred['sweap_id']
+    sweap_pass = _cred['sweap_pass']
+
     while i_day < loop_day:
             
         t0 = pys.time_string(i_day)
@@ -91,11 +96,11 @@ def auto_plot(fd="2018-10-03",fast=True):
         
         """ Historical Position Data """
         
-        hpos_path = CONFIG['local_data_dir']+'/fields/l1/ephem_eclipj2000/full_mission/'
+        hpos_path = get_local_data_dir()+'/fields/l1/ephem_eclipj2000/full_mission/'
         #print(hpos_path)
-        pyt.cdf_to_tplot(hpos_path+'spp_fld_l1_ephem_eclipj2000_20180812_090000_20250831_090000_v02.cdf')
-        #print(pyt.tplot_names())
-        hpos = pyt.get_data('position')
+        pys.cdf_to_tplot(hpos_path+'spp_fld_l1_ephem_eclipj2000_20180812_090000_20250831_090000_v02.cdf')
+        #print(pys.tplot_names())
+        hpos = pys.get_data('position')
         
         hpos_time_arr = hpos[0]
         hpos_data_arr = hpos[1]
@@ -125,7 +130,13 @@ def auto_plot(fd="2018-10-03",fast=True):
         ency = ency_data[encounter-1]
         
         """ STEREO and SOHO Image Data, 171 Angstrom """
-        download171 = ste.secchi(trange=[t0,tf],chn='171')
+        import pyspedas.projects.stereo as ste
+        if hasattr(ste, 'secchi'):
+            download171 = ste.secchi(trange=[t0,tf],chn='171')
+        else:
+            # pyspedas 2.1.x no longer ships stereo.secchi; fall back to the
+            # nodata placeholder image (the plot code handles an empty list).
+            download171 = []
         download = np.array(download171)
     
         
@@ -134,31 +145,31 @@ def auto_plot(fd="2018-10-03",fast=True):
         if fast:
             mag_data_get_type = mag_data_get_type+'_4_Sa_per_Cyc'
         
-        mag_data = pyt.get_data(mag_data_get_type)
-        acspec_data = pyt.get_data('psp_fld_l2_dfb_ac_spec_dV12hg')
-        dcspec_data = pyt.get_data('psp_fld_l2_dfb_dc_spec_dV12hg')
+        mag_data = pys.get_data(mag_data_get_type)
+        acspec_data = pys.get_data('psp_fld_l2_dfb_ac_spec_dV12hg')
+        dcspec_data = pys.get_data('psp_fld_l2_dfb_dc_spec_dV12hg')
         
         """ PSP particle data """
-        dens_data = pyt.get_data('np_fit')
-        vel_data = pyt.get_data('vp_fit_RTN')
+        dens_data = pys.get_data('np_fit')
+        vel_data = pys.get_data('vp_fit_RTN')
         
         """ PSP Positional data """
-        carr_lat_data = pyt.get_data('carr_latitude')
-        carr_lon_data = pyt.get_data('carr_longitude')
+        carr_lat_data = pys.get_data('carr_latitude')
+        carr_lon_data = pys.get_data('carr_longitude')
         
         pos2_in = psp.fields(trange=[t0,tf], datatype='ephem_eclipj2000', level='l1',username=fields_id,password=fields_pass) #going to be used to plot parker position
-        pos2_data = pyt.get_data('position')
+        pos2_data = pys.get_data('position')
         
-        pos_data = pyt.get_data('sc_pos_HCI')
+        pos_data = pys.get_data('sc_pos_HCI')
     
         ac_chan = 'V12'
         dc_chan = 'V12'
         
         if acspec_data == None:
-            acspec_data = pyt.get_data('psp_fld_l2_dfb_ac_spec_dV34hg')
+            acspec_data = pys.get_data('psp_fld_l2_dfb_ac_spec_dV34hg')
             ac_chan = 'V34'
         if dcspec_data == None:
-            dcspec_data = pyt.get_data('psp_fld_l2_dfb_dc_spec_dV34hg')
+            dcspec_data = pys.get_data('psp_fld_l2_dfb_dc_spec_dV34hg')
             dc_chan = 'V34'
             
         wave_data_check = [mag_data,acspec_data,dcspec_data]
@@ -549,7 +560,7 @@ def auto_plot(fd="2018-10-03",fast=True):
                         tftmp = pys.time_string(tf_doub)
            
                     else:
-                        impath = '/Users/besh2109/spedas_data/stereo/secchi/nodata/nodata.jpg'
+                        impath = get_spedas_data_dir('stereo/secchi/nodata/nodata.jpg')
                         srce_lat = np.array([0])
                         srce_lon = np.array([180])
                         lon = lon_data_tmp
@@ -559,6 +570,7 @@ def auto_plot(fd="2018-10-03",fast=True):
                     
                     img1 = plt.imread(impath)
                     
+                    import cartopy.crs as ccrs
                     axs4 = fig.add_subplot(gs[3,0], projection=ccrs.Orthographic(srce_lon[0], srce_lat[0]))
                     
                     
@@ -582,7 +594,7 @@ def auto_plot(fd="2018-10-03",fast=True):
                     # pos_time_tmp = pos_time_arr[pos_where]
                     # pos_data_tmp = pos_data_arr[pos_where,:]
                     
-                    impath = '/Users/besh2109/spedas_data/stereo/secchi/nodata/nodata.jpg'
+                    impath = get_spedas_data_dir('stereo/secchi/nodata/nodata.jpg')
                     srce_lat = np.array([0])
                     # srce_lat = lat_data_tmp
                     
@@ -590,6 +602,7 @@ def auto_plot(fd="2018-10-03",fast=True):
                     # srce_lon = lon_data_tmp
                     
                     img1 = plt.imread(impath)
+                    import cartopy.crs as ccrs
                     axs4 = fig.add_subplot(gs[3,0], projection=ccrs.Orthographic(srce_lon[0], srce_lat[0]))
                     # axs4 = fig.add_subplot(gs[3,0], projection=ccrs.Orthographic(srce_lon, srce_lat))
                     axs4.gridlines(color='black', linestyle='dotted')
@@ -602,7 +615,7 @@ def auto_plot(fd="2018-10-03",fast=True):
                 axs3.legend(loc='upper right')            
                 
                 #plt.show()
-                savepath = "/Users/besh2109/Desktop/psp_pictures/"+pys.time_string(ti_doub,fmt='%Y/%m/%d/')
+                savepath = output_path('psp_pictures/')+pys.time_string(ti_doub,fmt='%Y/%m/%d/')
                 savename = "psp_"+pys.time_string(ti_doub,fmt='%Y%m%d%H%M')+"_plot.png"
                 
                 isdir = os.path.isdir(savepath)
@@ -641,9 +654,9 @@ def spec_plot(t0="2018-10-03",tf="2018-10-04"):
     mag_in = psp.fields(trange=[t0,tf], datatype='mag_RTN_4_Sa_per_Cyc', level='l2',last_version=True)    
     acspec_in = psp.fields(trange=[t0,tf], datatype='dfb_ac_spec', level='l2')
     
-    mag_data = pyt.get_data('psp_fld_l2_mag_RTN_4_Sa_per_Cyc')
-    acspec_data = pyt.get_data('psp_fld_l2_dfb_ac_spec_dV12hg')
-    # pyt.tplot_names()
+    mag_data = pys.get_data('psp_fld_l2_mag_RTN_4_Sa_per_Cyc')
+    acspec_data = pys.get_data('psp_fld_l2_dfb_ac_spec_dV12hg')
+    # pys.tplot_names()
     mag_time_arr = mag_data[0]
     mag_data_arr = mag_data[1]
     

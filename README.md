@@ -94,6 +94,13 @@ Optional:
 'PSP_BRAZIL_DATA_DIR' — directory holding the saved Brazil plot data. Defaults to
 ~/Documents/BrazilPlots/.
 
+For the psp_waves package specifically:
+'PSP_WAVES_OUTPUT_DIR' — directory holding psp_waves generated outputs (wave
+dates, histograms, waveforms, pictures). Defaults to ~/Desktop. Redirected via
+this variable only.
+
+'PSP_DATA_DIR' — input subdirectory for the psp fields data (not output).
+
 To set environment variables:
 
 (your env) user@users-MacBook-Pro ~ % conda env config vars set 'PSP_FIELDS_ID'='your ID'

@@ -6,32 +6,22 @@ Created on Wed Feb 24 10:59:49 2021
 @author: benshort
 """
 
-from __future__ import print_function  # for Python2
-import sys
-
-import time
-import gc
-
-import pyspedas.psp as psp
+import pyspedas.projects.psp as psp
 import pyspedas as pys
-import pytplot as pyt
 import numpy as np
 from datetime import date
 import os
 from statistics import median
 from statistics import mean
 
-from scipy.interpolate import interp1d
-from scipy.signal import savgol_filter
-from scipy.fft import ifft,fft,fftfreq
-import pandas as pd
 
 from .py_islands import islands
 
 import matplotlib.pyplot as plt #should only be in here temporarily, to view work
 from matplotlib import ticker
 
-from .config import CONFIG
+from .config import output_path
+from .config import get_local_data_dir
 
 from .config import enc_flt
 from .config import per_flt
@@ -39,18 +29,13 @@ from .config import per_dist_lst
 
 Rs = 6.957e5 #solar radius in km
 
-def sizeof_fmt(num, suffix='B'):
-    ''' by Fred Cirera,  https://stackoverflow.com/a/1094933/1870254, modified'''
-    for unit in ['','Ki','Mi','Gi','Ti','Pi','Ei','Zi']:
-        if abs(num) < 1024.0:
-            return "%3.1f %s%s" % (num, unit, suffix)
-        num /= 1024.0
-    return "%.1f %s%s" % (num, 'Yi', suffix)
+def harm_wave_id(fd='2018-10-03', mode='csv'): #can choose any date for fd, and mode 'csv', 'picture', 'waveforms', 'all' or 'none'
 
-def harm_wave_id(fd='2018-10-03', mode='csv'): #can choose any date for fd, can choose 'csv', 'picture', or 'both' for mode
-
-    #if mode == 'pictures': mode = 'picture' # i obviously knew nothing about Python when I wrote this line
-    if mode not in ['csv','picture','all','none']: mode == 'all'
+    # normalize common aliases
+    if mode == 'pictures': mode = 'picture'
+    if mode == 'both': mode = 'all'
+    if mode not in ['csv', 'picture', 'waveforms', 'all', 'none']:
+        raise ValueError("mode must be one of 'csv', 'picture', 'waveforms', 'all', 'none'; got %r" % mode)
     
     first_day = fd
     current_day = date.today().strftime("%Y-%m-%d")
@@ -66,12 +51,6 @@ def harm_wave_id(fd='2018-10-03', mode='csv'): #can choose any date for fd, can 
         tf = pys.time_string(i_day + 86400.)
         
         
-        """
-        for name, size in sorted(((name, sys.getsizeof(value)) for name, value in locals().items()),key= lambda x: -x[1])[:10]:
-                                 
-            print("{:>30}: {:>8}".format(name, sizeof_fmt(size)))
-        """
-        
         enci = 0
         for enc in enc_flt:          
             if (i_day>enc[0]) and (i_day<enc[1]): 
@@ -80,10 +59,9 @@ def harm_wave_id(fd='2018-10-03', mode='csv'): #can choose any date for fd, can 
                 per_dist = per_dist_lst[enci]
             enci+=1
         
-        #mag_file_path = CONFIG['local_data_dir']+'/fields/l2/mag_RTN/'+t0[0:4]+'/'+t0[5:7]+'/'
-        mag_file_path = CONFIG['local_data_dir']+'/fields/l2/mag_RTN_4_Sa_per_Cyc/'+t0[0:4]+'/'+t0[5:7]+'/'
-        spec_file_path = CONFIG['local_data_dir']+'/fields/l2/dfb_ac_spec/'+t0[0:4]+'/'+t0[5:7]+'/'
-        ephem_file_path = CONFIG['local_data_dir']+'/fields/l1/ephem_eclipj2000/'+t0[0:4]+'/'+t0[5:7]+'/'
+        mag_file_path = get_local_data_dir()+'/fields/l2/mag_RTN_4_Sa_per_Cyc/'+t0[0:4]+'/'+t0[5:7]+'/'
+        spec_file_path = get_local_data_dir()+'/fields/l2/dfb_ac_spec/'+t0[0:4]+'/'+t0[5:7]+'/'
+        ephem_file_path = get_local_data_dir()+'/fields/l1/ephem_eclipj2000/'+t0[0:4]+'/'+t0[5:7]+'/'
         
         ephem_file_name = pys.time_string(i_day,fmt='spp_fld_l1_ephem_eclipj2000_%Y%m%d_v01.cdf')
         
@@ -148,7 +126,7 @@ def harm_wave_id(fd='2018-10-03', mode='csv'): #can choose any date for fd, can 
             psp.fields(trange=[t0,tf], datatype='dfb_ac_spec',level='l2')
             
             for i in [0,1,2]: #loop through all tplot names to find the first present data set, if it exists
-                tmp = pyt.get_data(spec_tplot_names[i])
+                tmp = pys.get_data(spec_tplot_names[i])
                 if tmp != None:
                     acspec_data = tmp
                     break #stop for loop at first present data
@@ -158,10 +136,10 @@ def harm_wave_id(fd='2018-10-03', mode='csv'): #can choose any date for fd, can 
         else:
             spec_ind = spec_where[0]                # chooses the first present spec file, if it exists.
             print(t0[0:10]+" spec file exists, importing data...")
-            pyt.cdf_to_tplot(spec_infile[spec_ind])
+            pys.cdf_to_tplot(spec_infile[spec_ind])
             spec_name = spec_tplot_names[spec_ind]
             
-            acspec_data = pyt.get_data(spec_name)
+            acspec_data = pys.get_data(spec_name)
         
         if acspec_data != None:
             acspec_time_tmp = acspec_data[0]
@@ -189,20 +167,20 @@ def harm_wave_id(fd='2018-10-03', mode='csv'): #can choose any date for fd, can 
                 psp.fields(trange=[t0,tf], datatype='mag_RTN_4_Sa_per_Cyc', level='l2')
             else:
                 print(t0[0:10]+" mag file exists, importing data...")
-                #pyt.cdf_to_tplot(mag_infile)
-                pyt.cdf_to_tplot(mag_infile[0])
+                #pys.cdf_to_tplot(mag_infile)
+                pys.cdf_to_tplot(mag_infile[0])
              
-            #mag_data = pyt.get_data('psp_fld_l2_mag_RTN')   #retrieve mag data from tplot variable
-            mag_data = pyt.get_data('psp_fld_l2_mag_RTN_4_Sa_per_Cyc')
+            #mag_data = pys.get_data('psp_fld_l2_mag_RTN')   #retrieve mag data from tplot variable
+            mag_data = pys.get_data('psp_fld_l2_mag_RTN_4_Sa_per_Cyc')
             
             ephem_isfile = os.path.isfile(ephem_file_path+ephem_file_name)
             
             if ephem_isfile:
-                pyt.cdf_to_tplot(ephem_file_path+ephem_file_name)
+                pys.cdf_to_tplot(ephem_file_path+ephem_file_name)
             else:
                 psp.fields(trange=[t0,tf], datatype='ephem_eclipj2000', level='l1') 
             
-            pos_data = pyt.get_data('position') #retrieve PSP position data from tplot variable
+            pos_data = pys.get_data('position') #retrieve PSP position data from tplot variable
             
             data_check = [acspec_data,pos_data] #mag_data,
             
@@ -627,7 +605,7 @@ def harm_wave_id(fd='2018-10-03', mode='csv'): #can choose any date for fd, can 
                             csv_arr = np.transpose(csv_arr)
                             #print(csv_arr.shape)
                             
-                            csv_savepath = '/Users/besh2109/Desktop/psp_islands/wave_data/'
+                            csv_savepath = output_path('psp_islands/wave_data/')
                             csv_savename = 'enc_'+str(encounter)+'_harmwave_raw.csv'
                             csv_isdir = os.path.isdir(csv_savepath)
                     
@@ -695,7 +673,7 @@ def harm_wave_id(fd='2018-10-03', mode='csv'): #can choose any date for fd, can 
                             plt.subplots_adjust(wspace=0, hspace=0.05)
                             
                             
-                            savepath = "/Users/besh2109/Desktop/psp_islands/"+pys.time_string(ti_doub,fmt='%Y/%m/%d/')
+                            savepath = output_path('psp_islands/')+pys.time_string(ti_doub,fmt='%Y/%m/%d/')
                             savename = "psp_"+pys.time_string(ti_doub,fmt='%Y%m%d%H%M')+"_isl.png"
                     
                             isdir = os.path.isdir(savepath)
@@ -744,9 +722,9 @@ def harm_wave_id(fd='2018-10-03', mode='csv'): #can choose any date for fd, can 
                                 tmpyear = pys.time_string(time_info[i,0],fmt='%Y')
                                 tmpmonth = pys.time_string(time_info[i,0],fmt='%m')
                                 tmpday = pys.time_string(time_info[i,0],fmt='%d')
-                                tmp_isdir = os.path.isdir('/Users/besh2109/Desktop/psp_islands/waveforms/'+tmpyear+'/'+tmpmonth+'/'+tmpday+'/')
+                                tmp_isdir = os.path.isdir(output_path('psp_islands/waveforms/')+tmpyear+'/'+tmpmonth+'/'+tmpday+'/')
                                 if not tmp_isdir:
-                                    os.makedirs('/Users/besh2109/Desktop/psp_islands/waveforms/'+tmpyear+'/'+tmpmonth+'/'+tmpday+'/')
+                                    os.makedirs(output_path('psp_islands/waveforms/')+tmpyear+'/'+tmpmonth+'/'+tmpday+'/')
                                                           
                                 
                                 #print(isl_num_arr[i])
@@ -768,7 +746,7 @@ def harm_wave_id(fd='2018-10-03', mode='csv'): #can choose any date for fd, can 
                                 plt.title('wave '+date_tmp)
                                 axs.set_yscale("log")
                                 
-                                plt.savefig('/Users/besh2109/Desktop/psp_islands/waveforms/'+tmpyear+'/'+tmpmonth+'/'+tmpday+'/wave_'+date_tmp+'.png', bbox_inches = 'tight',pad_inches = 0.2)
+                                plt.savefig(output_path('psp_islands/waveforms/')+tmpyear+'/'+tmpmonth+'/'+tmpday+'/wave_'+date_tmp+'.png', bbox_inches = 'tight',pad_inches = 0.2)
                                 plt.clf()
                                 plt.cla()
                                 plt.close('all')
@@ -804,236 +782,3 @@ def harm_wave_id(fd='2018-10-03', mode='csv'): #can choose any date for fd, can 
         
         i_day+=86400.        
         
-def quiescent_id(fd='2018-10-03', mode='csv'): #can choose any date for fd, can choose 'csv', 'picture', or 'both' for mode
-    
-    first_day = fd
-    current_day = date.today().strftime("%Y-%m-%d")
-    
-    i_day = pys.time_float(first_day)
-    
-    loop_day = pys.time_float(current_day) - 86400.
-    
-    csv_filename = 'harmwave_master_arch.csv'
-    csv_path = '/Users/besh2109/Desktop/PSP_epoch/wave_dates/'
-    
-    df = pd.read_csv(csv_path+csv_filename)
-    bf = df.to_numpy()
-    
-    wave_starts = np.array(pys.time_float(bf[:,0]))
-    
-    qual_check = []
-    times = []
-    
-    while i_day < loop_day: #pys.time_float(first_day) + 3*86400.:
-        
-        t0 = pys.time_string(i_day-21600)
-        tf = pys.time_string(i_day + 86400.+21600)
-        
-        wave_where = np.where((wave_starts>i_day) & (wave_starts<i_day+86400))
-        wave_where = wave_where[0]
-        
-        wave_location = wave_starts[wave_where]
-        wave_zeros = np.zeros(len(wave_where))
-        
-        """
-        for name, size in sorted(((name, sys.getsizeof(value)) for name, value in locals().items()),key= lambda x: -x[1])[:10]:
-                                 
-            print("{:>30}: {:>8}".format(name, sizeof_fmt(size)))
-        """
-        
-        enci = 0
-        for enc in enc_flt:          
-            if (i_day>enc[0]) and (i_day<enc[1]): 
-                encounter = enci+1 #determine which encounter today is in
-                per_date = per_flt[enci]
-                per_dist = per_dist_lst[enci]
-            enci+=1
-
-        #mag_file_path = CONFIG['local_data_dir']+'/fields/l2/mag_RTN_4_Sa_per_Cyc/'+t0[0:4]+'/'+t0[5:7]+'/'
-        mag_file_path = CONFIG['local_data_dir']+'/data/sci/fields/l2/mag_RTN/'+t0[0:4]+'/'+t0[5:7]+'/'
-        ephem_file_path = CONFIG['local_data_dir']+'/data/sci/fields/l1/ephem_eclipj2000/'+t0[0:4]+'/'+t0[5:7]+'/'
-        
-        
-        ephem_file_name = pys.time_string(i_day,fmt='spp_fld_l1_ephem_eclipj2000_%Y%m%d_v01.cdf')
-        
-        isdir_mag = os.path.isdir(mag_file_path)
-        isdir_eph = os.path.isdir(ephem_file_path)
-        
-        if isdir_mag == False:
-            os.makedirs(mag_file_path)
-        if isdir_eph == False:
-            os.makedirs(ephem_file_path)
-        
-        """ 
-        The following could simply be done with psp.fields(arguments), but certain servers pay attention to
-        what IPs are hogging data. Particularly the public NASA servers. If I pull too much information for too long
-        (like looping through all the Parker Solar Probe data)
-        then the servers will seriously slow down how much I can pull after a while. 
-        
-        Here I'm pulling straight from the Berkeley Servers so that shouldnt
-        be an issue but its good practice to check whether you have the data already before unnecessarily making a
-        a request of the server.
-        """
-        
-
-        mag_res = 6*3600 #seconds: that is, 6 hours. The resolution of the magnetic field files.
-        
-        #mag_file_name = pys.time_string(i_day,fmt='psp_fld_l2_mag_RTN_4_Sa_per_Cyc_%Y%m%d_v01.cdf')
-        mag_file_name = []
-        mag_isfile = []
-        mag_infile = []
-        for j in range(-1,5):
-            
-            mag_file = pys.time_string(i_day+j*21600,fmt='psp_fld_l2_mag_RTN_%Y%m%d%H_v02.cdf')
-            mag_file_name.append(mag_file)
-            mag_isfile.append(os.path.isfile(mag_file_path+mag_file))
-            mag_infile.append(mag_file_path+mag_file)
-        
-        #print(mag_isfile)
-        
-        if False in mag_isfile:
-            #psp.fields(trange=[t0,tf], datatype='mag_RTN', level='l2')
-            #psp.fields(trange=[t0,tf], datatype='mag_RTN_4_Sa_per_Cyc', level='l2',last_version=True)
-            psp.fields(trange=[t0,tf], datatype='mag_RTN', level='l2',last_version=True)
-        else:
-            #print(t0[0:10]+" mag file exists, importing data...")
-            #pyt.cdf_to_tplot(mag_infile)
-            pyt.cdf_to_tplot(mag_infile)
-             
-        #mag_data = pyt.get_data('psp_fld_l2_mag_RTN_4_Sa_per_Cyc')
-        mag_data = pyt.get_data('psp_fld_l2_mag_RTN')   #retrieve mag data from tplot variable
-        
-        if mag_data != None: # if data exists
-        
-            mag_time_arr = mag_data[0]
-            mag_data_arr = mag_data[1]
-            
-            ephem_isfile = os.path.isfile(ephem_file_path+ephem_file_name)
-            
-            if ephem_isfile:
-                pyt.cdf_to_tplot(ephem_file_path+ephem_file_name)
-            else:
-                psp.fields(trange=[t0,tf], datatype='ephem_eclipj2000', level='l1') 
-            
-            pos_data = pyt.get_data('position') #retrieve PSP position data from tplot variable
-    
-            pos_time_arr = pos_data[0]
-            pos_data_arr = pos_data[1]
-            
-            
-            # print(pys.time_string(i_day))
-            # print(np.mean(np.sqrt(pos_data_arr[0]**2+pos_data_arr[1]**2+pos_data_arr[2]**2)/Rs),' Rs')
-
-            i=0
-            while i < 2880:
-                #print(i)
-                fftwhere = np.where((mag_time_arr>i_day+30*i-30) & (mag_time_arr<i_day+30*i+30))
-                fftwhere = fftwhere[0]
-                
-                time_pos_flt = i_day+30*i
-                
-                
-                
-                mag_time_tmp = mag_time_arr[fftwhere]
-                mag_r_tmp = mag_data_arr[fftwhere,0]
-                mag_t_tmp = mag_data_arr[fftwhere,1]
-                mag_n_tmp = mag_data_arr[fftwhere,2]
-                
-                #print(len(fftwhere))
-                
-                if len(fftwhere) < 360:
-                    qual_check.append(np.nan)
-                    # print('yeeyee')
-                else:
-                    j=0
-                    res = []
-                    while j<60:
-                        res.append(np.round(mag_time_tmp[j+1]-mag_time_tmp[j],3))
-                        j+=1
-                    res = np.array(res)
-                    av_res = round(np.mean(res),3)
-                    # print(av_res)
-                    # print(res)
-                    if False in res==av_res: #if the resolution deviates (significantly) across a window.
-                        qual_check.append(np.nan)
-                    else:
-                        
-                        Nr = len(mag_r_tmp)
-                        Nt = len(mag_t_tmp)
-                        Nn = len(mag_n_tmp)
-                        
-                        r_fft = fft(mag_r_tmp)[:Nr//2]/Nr
-                        t_fft = fft(mag_t_tmp)[:Nt//2]/Nt
-                        n_fft = fft(mag_n_tmp)[:Nn//2]/Nn
-                        
-                        r_fft = np.abs(r_fft)**2
-                        t_fft = np.abs(t_fft)**2
-                        n_fft = np.abs(n_fft)**2
-                        
-                        r_fft_freq = fftfreq(Nr,av_res)[:Nr//2]
-                        t_fft_freq = fftfreq(Nt,av_res)[:Nt//2]
-                        n_fft_freq = fftfreq(Nn,av_res)[:Nn//2]
-                        
-                        r_fft_where = np.where((r_fft_freq>=0.05) & (r_fft_freq<=1))
-                        r_fft_where=r_fft_where[0]
-                        
-                        r_fft_wind = r_fft[r_fft_where]
-                        
-                        t_fft_where = np.where((t_fft_freq>=0.05) & (t_fft_freq<=1))
-                        t_fft_where=t_fft_where[0]
-                        
-                        t_fft_wind = t_fft[t_fft_where]
-                        
-                        n_fft_where = np.where((n_fft_freq>=0.05) & (n_fft_freq<=1))
-                        n_fft_where=n_fft_where[0]
-                        
-                        n_fft_wind = n_fft[n_fft_where]
-                        
-                        freq_wind = r_fft_freq[r_fft_where]
-                        
-                        # plt.plot(r_fft_freq, (np.abs(r_fft+t_fft+n_fft))/r_fft_freq**-(5/3))
-                        # plt.xlim((0.05,1.2))
-                        # plt.ylim((0,3000))
-                        # plt.show()
-                        quality = np.mean((r_fft_wind+t_fft_wind+n_fft_wind)/freq_wind**-(5/3))
-                        quality = quality/r_fft_freq[1]
-                        
-                        qual_check.append(quality)
-                        
-                times.append(time_pos_flt)
-                i+=1
-            
-            
-            # print(r_fft_freq[0:4], 'Hz')
-            
-            # qual_check = np.array(qual_check)
-            # times = np.array(times)
-            
-            # #breakpoint()
-            
-            # fig = plt.figure(figsize=(15,10))
-            
-            # ax = fig.add_subplot(111)
-            
-            # ax.plot(times,np.log10(qual_check))
-            # ax.scatter(wave_location,wave_zeros,marker='|',color='green', s=10000)
-            # plt.show()
-            
-
-        i_day+=86400.
-    
-    savepath = '/Users/besh2109/Desktop/'
-    tplotfile = 'turbulence_quality_check.tplot'
-    npfile = 'turbulence_quality_check.npy'
-    
-    qual_check = np.array(qual_check)
-    times = np.array(times)
-    
-    save_arr = np.array([times,qual_check])
-    
-    np.save(savepath+npfile,save_arr)
-    
-    pyt.store_data('turbulence_quality_check',data={'x':times,'y':qual_check})
-    pyt.tplot_save('turbulence_quality_check',filename=savepath+tplotfile)
-    
-    

@@ -10,26 +10,20 @@ import numpy as np
 from numpy.linalg import inv
 from scipy.io import readsav
 import pyspedas as pys
-import pytplot as pyt
 import os
 import pandas as pd
 from statistics import median
 import math
 import matplotlib.pyplot as plt
-import cdflib
-from scipy.interpolate import interp1d as interp
-import time
 #from tkinter import *
 # from lmfit.models import SkewedGaussianModel,GaussianModel
 from matplotlib.ticker import FormatStrFormatter
 
-from .config import CONFIG
+from .config import output_path, get_spedas_data_dir
 from .config import enc_flt
 from .config import per_flt
-from .config import per_dist_lst
 from .config import Rs_grps
 from .davidtensor import david_rot_mat
-from .davidtensor import david_anis
 from .davidtensor import steven_anis
 
 def mag_epoch(plot='epoch',quick=True,no_enc_1=False,no_enc_7=False, no_n_hat = False, win_len = 1,by_Rs=False,wavelen=90):
@@ -48,8 +42,8 @@ def mag_epoch(plot='epoch',quick=True,no_enc_1=False,no_enc_7=False, no_n_hat = 
         if not by_Rs:
             if i==0:
                 csv_filename = 'harmwave_master_arch.csv'
-                # csv_path='/Users/besh2109/Desktop/psp_islands/wave_data/sorted_csvs/'
-                csv_path='/Users/besh2109/Desktop/PSP_epoch/wave_dates/'
+                # csv_path=output_path('psp_islands/wave_data/sorted_csvs/')
+                csv_path=output_path('PSP_epoch/wave_dates/')
                 if no_enc_7:
                     name = 'All Encounters sans 7'
                 elif no_enc_1:
@@ -58,16 +52,16 @@ def mag_epoch(plot='epoch',quick=True,no_enc_1=False,no_enc_7=False, no_n_hat = 
                     name = 'All Encounters'
             else:
                 csv_filename = 'enc_'+str(i)+'_harmwave_arch.csv'
-                # csv_path = '/Users/besh2109/Desktop/psp_islands/wave_data/sorted_csvs/Enc'+str(i)+'/'
-                csv_path='/Users/besh2109/Desktop/PSP_epoch/wave_dates/'
-                savepath = '/Users/besh2109/Desktop/psp_islands/wave_data/sorted_csvs/histograms/'
+                # csv_path = output_path('psp_islands/wave_data/sorted_csvs/Enc')+str(i)+'/'
+                csv_path=output_path('PSP_epoch/wave_dates/')
+                savepath = output_path('psp_islands/wave_data/sorted_csvs/histograms/')
                 savename = 'Enc_'+str(i)+'_mag_epoch.png'
                 name = 'Encounter '+str(i)
         
         else:
             csv_filename = 'harmwave_master_arch.csv'
-            #csv_path='/Users/besh2109/Desktop/psp_islands/wave_data/sorted_csvs/'
-            csv_path='/Users/besh2109/Desktop/PSP_epoch/wave_dates/'
+            #csv_path=output_path('psp_islands/wave_data/sorted_csvs/')
+            csv_path=output_path('PSP_epoch/wave_dates/')
             if i==0:
                 if no_enc_7:
                     name = 'All Radial Distances sans Enc 7'
@@ -150,30 +144,30 @@ def mag_epoch(plot='epoch',quick=True,no_enc_1=False,no_enc_7=False, no_n_hat = 
                 
                 """ PSP mag data """
                 if quick==True:
-                    pys.psp.fields(trange=[uniq_dates[j],uniq_next[j]], datatype='mag_RTN_4_Sa_per_Cyc', level='l2',last_version=True)
-                    mag_data = pyt.get_data('psp_fld_l2_mag_RTN_4_Sa_per_Cyc')
+                    pys.projects.psp.fields(trange=[uniq_dates[j],uniq_next[j]], datatype='mag_RTN_4_Sa_per_Cyc', level='l2',last_version=True)
+                    mag_data = pys.get_data('psp_fld_l2_mag_RTN_4_Sa_per_Cyc')
                 else:
-                    pys.psp.fields(trange=[uniq_dates[j],uniq_next[j]], datatype='mag_RTN', level='l2',last_version=True)
-                    mag_data = pyt.get_data('psp_fld_l2_mag_RTN')
+                    pys.projects.psp.fields(trange=[uniq_dates[j],uniq_next[j]], datatype='mag_RTN', level='l2',last_version=True)
+                    mag_data = pys.get_data('psp_fld_l2_mag_RTN')
                 
                 mag_time_arr = mag_data[0]
                 mag_data_arr = mag_data[1]
                 
                 """ PSP Positional data """
-                pys.psp.fields(trange=[uniq_dates[j],uniq_next[j]], datatype='ephem_eclipj2000', level='l1') #going to be used to plot parker position
-                pos_data = pyt.get_data('position')
+                pys.projects.psp.fields(trange=[uniq_dates[j],uniq_next[j]], datatype='ephem_eclipj2000', level='l1') #going to be used to plot parker position
+                pos_data = pys.get_data('position')
 
                 pos_time_arr = pos_data[0]
                 pos_data_arr = pos_data[1]
                 
                 """ PSP particle data """
-                pys.psp.spi(trange=[uniq_dates[j],uniq_next[j]], datatype='spi_sf00', level='L3')
-                dens_data = pyt.get_data('DENS')
+                pys.projects.psp.spi(trange=[uniq_dates[j],uniq_next[j]], datatype='spi_sf00', level='L3')
+                dens_data = pys.get_data('DENS')
                                 
                 dens_time_arr = dens_data[0]
                 dens_data_arr = dens_data[1]
                 
-                idlpath = '/Users/besh2109/Desktop/psp_processed_SPANi_data/'
+                idlpath = output_path('psp_processed_SPANi_data/')
                 idlfile = 'psp_spani_L3_rtn_sc_velocities_'+pys.time_string(date_flt[j],fmt='%Y_%m_%d')+'_00_00_00__20210806.sav'
                 
                 e1c = pys.time_float(uniq_dates[j])
@@ -185,8 +179,8 @@ def mag_epoch(plot='epoch',quick=True,no_enc_1=False,no_enc_7=False, no_n_hat = 
                 
                 
                 if enc1check:
-                    pys.psp.spc(trange=[uniq_dates[j],uniq_next[j]], level='L3')
-                    vel_data = pyt.get_data('vp_fit_RTN')
+                    pys.projects.psp.spc(trange=[uniq_dates[j],uniq_next[j]], level='L3')
+                    vel_data = pys.get_data('vp_fit_RTN')
                     # print(vel_data)
                     vel_time_arr = vel_data[0]
                     # vel_data_arr = vel_data[1][:,0]
@@ -458,7 +452,7 @@ def mag_epoch(plot='epoch',quick=True,no_enc_1=False,no_enc_7=False, no_n_hat = 
 
             if plot =='epoch' or plot == 'both':
                 
-                savepath = '/Users/besh2109/Desktop/PSP_epoch/mag_epoch/'
+                savepath = output_path('PSP_epoch/mag_epoch/')
                 
                 if not by_Rs:
                     if i==0:
@@ -577,7 +571,7 @@ def mag_epoch(plot='epoch',quick=True,no_enc_1=False,no_enc_7=False, no_n_hat = 
                 
             if plot == 'dist' or plot == 'both':
                 
-                savepath = '/Users/besh2109/Desktop/PSP_epoch/mag_dist/'
+                savepath = output_path('PSP_epoch/mag_dist/')
                 
                 if not by_Rs:
                     if i==0:
@@ -737,24 +731,24 @@ def vel_epoch(plot='epoch',no_enc_7=False, no_enc_1=False, win_len=1, by_Rs=Fals
         if not by_Rs:
             if i==0:
                 csv_filename = 'harmwave_master_arch.csv'
-                # csv_path='/Users/besh2109/Desktop/psp_islands/wave_data/sorted_csvs/'
-                csv_path='/Users/besh2109/Desktop/PSP_epoch/wave_dates/'
+                # csv_path=output_path('psp_islands/wave_data/sorted_csvs/')
+                csv_path=output_path('PSP_epoch/wave_dates/')
                 if no_enc_7:
                     name = 'All Encounters sans 7'
                 else:
                     name = 'All Encounters'
             else:
                 csv_filename = 'enc_'+str(i)+'_harmwave_arch.csv'
-                # csv_path = '/Users/besh2109/Desktop/psp_islands/wave_data/sorted_csvs/Enc'+str(i)+'/'
-                csv_path='/Users/besh2109/Desktop/PSP_epoch/wave_dates/'
-                savepath = '/Users/besh2109/Desktop/psp_islands/wave_data/sorted_csvs/histograms/'
+                # csv_path = output_path('psp_islands/wave_data/sorted_csvs/Enc')+str(i)+'/'
+                csv_path=output_path('PSP_epoch/wave_dates/')
+                savepath = output_path('psp_islands/wave_data/sorted_csvs/histograms/')
                 savename = 'Enc_'+str(i)+'_mag_epoch.png'
                 name = 'Encounter '+str(i)
         
         else:
             csv_filename = 'harmwave_master_arch.csv'
-            # csv_path='/Users/besh2109/Desktop/psp_islands/wave_data/sorted_csvs/'
-            csv_path='/Users/besh2109/Desktop/PSP_epoch/wave_dates/'
+            # csv_path=output_path('psp_islands/wave_data/sorted_csvs/')
+            csv_path=output_path('PSP_epoch/wave_dates/')
             if i==0:
                 if no_enc_7:
                     name = 'All Radial Distances sans Enc 7'
@@ -853,20 +847,20 @@ def vel_epoch(plot='epoch',no_enc_7=False, no_enc_1=False, win_len=1, by_Rs=Fals
             for j in range(len(uniq_dates)): #gather data for each day range(2):#
                 
                 """ PSP Positional data """
-                pys.psp.fields(trange=[uniq_dates[j],uniq_next[j]], datatype='ephem_eclipj2000', level='l1') #going to be used to plot parker position
-                pos_data = pyt.get_data('position')
+                pys.projects.psp.fields(trange=[uniq_dates[j],uniq_next[j]], datatype='ephem_eclipj2000', level='l1') #going to be used to plot parker position
+                pos_data = pys.get_data('position')
 
                 pos_time_arr = pos_data[0]
                 pos_data_arr = pos_data[1]
                 
                 """ PSP particle data """
-                pys.psp.spi(trange=[uniq_dates[j],uniq_next[j]], datatype='spi_sf00', level='L3')
-                dens_data = pyt.get_data('DENS')
+                pys.projects.psp.spi(trange=[uniq_dates[j],uniq_next[j]], datatype='spi_sf00', level='L3')
+                dens_data = pys.get_data('DENS')
                                 
                 dens_time_arr = dens_data[0]
                 dens_data_arr = dens_data[1]
                 
-                idlpath = '/Users/besh2109/Desktop/psp_processed_SPANi_data/'
+                idlpath = output_path('psp_processed_SPANi_data/')
                 idlfile = 'psp_spani_L3_rtn_sc_velocities_'+pys.time_string(date_flt[j],fmt='%Y_%m_%d')+'_00_00_00__20210806.sav'
                 #idlfile = 'psp_spani_L3_rtn_sc_velocities_'+pys.time_string(date_flt[j],fmt='%Y_%m_%d')+'_00_00_00__20210614.sav'
                 
@@ -884,8 +878,8 @@ def vel_epoch(plot='epoch',no_enc_7=False, no_enc_1=False, win_len=1, by_Rs=Fals
                 
                 
                 if enc1check:
-                    pys.psp.spc(trange=[uniq_dates[j],uniq_next[j]], level='L3')
-                    vel_data = pyt.get_data('vp_fit_RTN')
+                    pys.projects.psp.spc(trange=[uniq_dates[j],uniq_next[j]], level='L3')
+                    vel_data = pys.get_data('vp_fit_RTN')
                     # print(vel_data)
                     vel_time_arr = vel_data[0]
                     # vel_data_arr = vel_data[1][:,0]
@@ -900,8 +894,8 @@ def vel_epoch(plot='epoch',no_enc_7=False, no_enc_1=False, win_len=1, by_Rs=Fals
                 
                 """ PSP mag data """
                 
-                pys.psp.fields(trange=[uniq_dates[j],uniq_next[j]], datatype='mag_RTN_4_Sa_per_Cyc', level='l2',last_version=True)
-                mag_data = pyt.get_data('psp_fld_l2_mag_RTN_4_Sa_per_Cyc')
+                pys.projects.psp.fields(trange=[uniq_dates[j],uniq_next[j]], datatype='mag_RTN_4_Sa_per_Cyc', level='l2',last_version=True)
+                mag_data = pys.get_data('psp_fld_l2_mag_RTN_4_Sa_per_Cyc')
                 
                 mag_time_arr = mag_data[0]
                 mag_data_arr = mag_data[1]
@@ -1112,7 +1106,7 @@ def vel_epoch(plot='epoch',no_enc_7=False, no_enc_1=False, win_len=1, by_Rs=Fals
             if plot=='epoch' or plot=='both':
                 
                 
-                savepath = '/Users/besh2109/Desktop/PSP_epoch/vel_epoch/'
+                savepath = output_path('PSP_epoch/vel_epoch/')
                     
                 if not by_Rs:
                     if i==0:
@@ -1242,7 +1236,7 @@ def vel_epoch(plot='epoch',no_enc_7=False, no_enc_1=False, win_len=1, by_Rs=Fals
                 
             if plot == 'dist' or plot == 'both':
                 
-                savepath = '/Users/besh2109/Desktop/PSP_epoch/vel_dist/'
+                savepath = output_path('PSP_epoch/vel_dist/')
                     
                 if not by_Rs:
                     if i==0:
@@ -1386,24 +1380,24 @@ def spec_epoch(plot='epoch',no_enc_7=False, win_len=1, by_Rs=False, norm_freq='f
         if not by_Rs:
             if i==0:
                 csv_filename = 'harmwave_master_arch.csv'
-                # csv_path='/Users/besh2109/Desktop/psp_islands/wave_data/sorted_csvs/'
-                csv_path='/Users/besh2109/Desktop/PSP_epoch/wave_dates/'
+                # csv_path=output_path('psp_islands/wave_data/sorted_csvs/')
+                csv_path=output_path('PSP_epoch/wave_dates/')
                 if no_enc_7:
                     name = 'All Encounters sans 7'
                 else:
                     name = 'All Encounters'
             else:
                 csv_filename = 'enc_'+str(i)+'_harmwave_arch.csv'
-                # csv_path = '/Users/besh2109/Desktop/psp_islands/wave_data/sorted_csvs/Enc'+str(i)+'/'
-                csv_path='/Users/besh2109/Desktop/PSP_epoch/wave_dates/'
-                savepath = '/Users/besh2109/Desktop/psp_islands/wave_data/sorted_csvs/histograms/'
+                # csv_path = output_path('psp_islands/wave_data/sorted_csvs/Enc')+str(i)+'/'
+                csv_path=output_path('PSP_epoch/wave_dates/')
+                savepath = output_path('psp_islands/wave_data/sorted_csvs/histograms/')
                 savename = 'Enc_'+str(i)+'_mag_epoch.png'
                 name = 'Encounter '+str(i)
         
         else:
             csv_filename = 'harmwave_master_arch.csv'
-            # csv_path='/Users/besh2109/Desktop/psp_islands/wave_data/sorted_csvs/'
-            csv_path='/Users/besh2109/Desktop/PSP_epoch/wave_dates/'
+            # csv_path=output_path('psp_islands/wave_data/sorted_csvs/')
+            csv_path=output_path('PSP_epoch/wave_dates/')
             if i==0:
                 if no_enc_7:
                     name = 'All Radial Distances sans Enc 7'
@@ -1478,15 +1472,15 @@ def spec_epoch(plot='epoch',no_enc_7=False, win_len=1, by_Rs=False, norm_freq='f
             for j in range(len(uniq_dates)): #gather data for each day range(2):#
                 
                 """ PSP Positional data """
-                pys.psp.fields(trange=[uniq_dates[j],uniq_next[j]], datatype='ephem_eclipj2000', level='l1') #going to be used to plot parker position
-                pos_data = pyt.get_data('position')
+                pys.projects.psp.fields(trange=[uniq_dates[j],uniq_next[j]], datatype='ephem_eclipj2000', level='l1') #going to be used to plot parker position
+                pos_data = pys.get_data('position')
 
                 pos_time_arr = pos_data[0]
                 pos_data_arr = pos_data[1]
                 
                 """ PSP spectral data """
-                pys.psp.fields(trange=[uniq_dates[j],uniq_next[j]], datatype='dfb_ac_spec', level='l2')
-                ac12_data = pyt.get_data('psp_fld_l2_dfb_ac_spec_dV12hg')
+                pys.projects.psp.fields(trange=[uniq_dates[j],uniq_next[j]], datatype='dfb_ac_spec', level='l2')
+                ac12_data = pys.get_data('psp_fld_l2_dfb_ac_spec_dV12hg')
                 
                 ac12_time_arr = ac12_data[0]
                 ac12_tmp = ac12_data[1]
@@ -1503,15 +1497,15 @@ def spec_epoch(plot='epoch',no_enc_7=False, win_len=1, by_Rs=False, norm_freq='f
                 
                 """ PSP density data """
                 
-                pys.psp.spi(trange=[uniq_dates[j],uniq_next[j]], datatype='spi_sf00', level='L3')
-                dens_data = pyt.get_data('DENS')
+                pys.projects.psp.spi(trange=[uniq_dates[j],uniq_next[j]], datatype='spi_sf00', level='L3')
+                dens_data = pys.get_data('DENS')
                 
                 dens_time_arr = dens_data[0]
                 dens_data_arr = dens_data[1]
                 
                 """ PSP low res data """
-                pys.psp.fields(trange=[uniq_dates[j],uniq_next[j]],datatype='mag_RTN_1min',level='l2')
-                mag_data = pyt.get_data('psp_fld_l2_mag_RTN_1min')
+                pys.projects.psp.fields(trange=[uniq_dates[j],uniq_next[j]],datatype='mag_RTN_1min',level='l2')
+                mag_data = pys.get_data('psp_fld_l2_mag_RTN_1min')
                 
                 mag_time_arr = mag_data[0]
                 mag_data_arr = mag_data[1]
@@ -1691,7 +1685,7 @@ def spec_epoch(plot='epoch',no_enc_7=False, win_len=1, by_Rs=False, norm_freq='f
                 fis1 = plt.figure(figsize=(15,10))
                 axs1 = fis1.add_subplot(111)
                 
-                savepath = '/Users/besh2109/Desktop/PSP_epoch/spec_epoch/'
+                savepath = output_path('PSP_epoch/spec_epoch/')
                     
                 if not by_Rs:
                     if i==0:
@@ -1783,8 +1777,8 @@ def ion_epoch(plot='epoch',no_enc_7=False, no_enc_1=False, win_len=1,resolution=
         if not by_Rs:
             if i==0:
                 csv_filename = 'harmwave_master_arch.csv'
-                # csv_path='/Users/besh2109/Desktop/psp_islands/wave_data/sorted_csvs/'
-                csv_path='/Users/besh2109/Desktop/PSP_epoch/wave_dates/'
+                # csv_path=output_path('psp_islands/wave_data/sorted_csvs/')
+                csv_path=output_path('PSP_epoch/wave_dates/')
                 if no_enc_7:
                     name = 'All Encounters sans 7'
                 elif no_enc_1:
@@ -1793,16 +1787,16 @@ def ion_epoch(plot='epoch',no_enc_7=False, no_enc_1=False, win_len=1,resolution=
                     name = 'All Encounters'
             else:
                 csv_filename = 'enc_'+str(i)+'_harmwave_arch.csv'
-                # csv_path = '/Users/besh2109/Desktop/psp_islands/wave_data/sorted_csvs/Enc'+str(i)+'/'
-                csv_path='/Users/besh2109/Desktop/PSP_epoch/wave_dates/'
-                savepath = '/Users/besh2109/Desktop/psp_islands/wave_data/sorted_csvs/histograms/'
+                # csv_path = output_path('psp_islands/wave_data/sorted_csvs/Enc')+str(i)+'/'
+                csv_path=output_path('PSP_epoch/wave_dates/')
+                savepath = output_path('psp_islands/wave_data/sorted_csvs/histograms/')
                 savename = 'Enc_'+str(i)+'_mag_epoch.png'
                 name = 'Encounter '+str(i)
         
         else:
             csv_filename = 'harmwave_master_arch.csv'
-            # csv_path='/Users/besh2109/Desktop/psp_islands/wave_data/sorted_csvs/'
-            csv_path='/Users/besh2109/Desktop/PSP_epoch/wave_dates/'
+            # csv_path=output_path('psp_islands/wave_data/sorted_csvs/')
+            csv_path=output_path('PSP_epoch/wave_dates/')
             if i==0:
                 if no_enc_7:
                     name = 'All Radial Distances sans Enc 7'
@@ -1903,8 +1897,8 @@ def ion_epoch(plot='epoch',no_enc_7=False, no_enc_1=False, win_len=1,resolution=
             for j in range(len(uniq_dates)): #gather data for each day range(2):#
 
                 """ PSP Positional data """
-                # pys.psp.fields(trange=[uniq_dates[j],uniq_next[j]], datatype='ephem_eclipj2000', level='l1') #going to be used to plot parker position
-                # pos_data = pyt.get_data('position')
+                # pys.projects.psp.fields(trange=[uniq_dates[j],uniq_next[j]], datatype='ephem_eclipj2000', level='l1') #going to be used to plot parker position
+                # pos_data = pys.get_data('position')
 
                 # pos_time_arr = pos_data[0]
                 # pos_data_arr = pos_data[1]
@@ -1913,27 +1907,27 @@ def ion_epoch(plot='epoch',no_enc_7=False, no_enc_1=False, win_len=1,resolution=
                 
                 date_form_1 = pys.time_string(date_flt[j],fmt='/%Y/%m/')
                 date_form_2 = pys.time_string(date_flt[j],fmt='%Y%m%d')
-                # rot_path = '/Users/besh2109/spedas_data/psp/data/sci/sweap/spi/l3/spi_sf00'+date_form_1
+                # rot_path = get_spedas_data_dir('psp/data/sci/sweap/spi/l3/spi_sf00')+date_form_1
                 # rot_file = 'psp_swp_spi_sf00_L3_mom_INST_'+date_form_2+'_v03.cdf' 
-                rot_path = '/Users/besh2109/spedas_data/psp/sweap/spi/L3/spi_sf00'+date_form_1
+                rot_path = get_spedas_data_dir('psp/sweap/spi/L3/spi_sf00')+date_form_1
                 rot_file = 'psp_swp_spi_sf00_L3_mom_INST_'+date_form_2+'_v04.cdf' 
                 
                 # if os.path.isfile(rot_path+rot_file):
-                #     pyt.cdf_to_tplot(rot_path+rot_file)
+                #     pys.cdf_to_tplot(rot_path+rot_file)
                 # else:
-                #     pys.psp.spi(trange=[uniq_dates[j],uniq_next[j]], datatype='spi_sf00', level='L3')
+                #     pys.projects.psp.spi(trange=[uniq_dates[j],uniq_next[j]], datatype='spi_sf00', level='L3')
                 
-                pys.psp.spi(trange=[uniq_dates[j],uniq_next[j]], datatype='spi_sf00', level='L3')
+                pys.projects.psp.spi(trange=[uniq_dates[j],uniq_next[j]], datatype='spi_sf00', level='L3')
                 
                 # breakpoint()
                 
-                temp_data = pyt.get_data('TEMP')
+                temp_data = pys.get_data('TEMP')
                 
                 temp_time_arr = temp_data[0]
                 temp_data_arr = temp_data[1]
                 
-                # tens_data = pyt.get_data('T_TENSOR')
-                tens_data = pyt.get_data('T_TENSOR_INST')
+                # tens_data = pys.get_data('T_TENSOR')
+                tens_data = pys.get_data('T_TENSOR_INST')
                 
                 tens_time_arr = tens_data[0]
                 tens_data_arr = tens_data[1]
@@ -1945,23 +1939,23 @@ def ion_epoch(plot='epoch',no_enc_7=False, no_enc_1=False, win_len=1,resolution=
                 # rot_mat_ins_sc = inv(rot_cdf.varget('ROTMAT_SC_INST')) #inverse of ROTMAT_SC_INST takes us FROM inst TO s/c
                 # rot_mat_ins_sc_inv = inv(rot_mat_ins_sc)
                 
-                dens_data = pyt.get_data('DENS')
+                dens_data = pys.get_data('DENS')
                 
                 dens_time_arr = dens_data[0]
                 dens_data_arr = dens_data[1]
                 
-                pys.psp.spi(trange=[uniq_dates[j],uniq_next[j]], datatype='spi_sf01', level='L3')
+                pys.projects.psp.spi(trange=[uniq_dates[j],uniq_next[j]], datatype='spi_sf01', level='L3')
                 
-                alp_data = pyt.get_data('DENS')
+                alp_data = pys.get_data('DENS')
                 
                 alp_time_arr = alp_data[0]
                 alp_data_arr = alp_data[1]
                 
                 # """ PSP electron data """
                 
-                # pys.psp.spe(trange=[uniq_dates[j],uniq_next[j]], datatype='spe_sf0_pad', level='L3')
+                # pys.projects.psp.spe(trange=[uniq_dates[j],uniq_next[j]], datatype='spe_sf0_pad', level='L3')
                 
-                # pa_data = pyt.get_data('EFLUX_VS_PA_E')
+                # pa_data = pys.get_data('EFLUX_VS_PA_E')
                 # print(pa_data)
                 # pa_time_arr = pa_data[0]
                 # pa_data_arr = pa_data[1]
@@ -1977,10 +1971,10 @@ def ion_epoch(plot='epoch',no_enc_7=False, no_enc_1=False, win_len=1,resolution=
                 # energy = pa_energy_arr[0,ener]
 
                 """ magnetic field data """
-                #pys.psp.fields(trange=[uniq_dates[j],uniq_next[j]], datatype='mag_SC_4_Sa_per_Cyc', level='l2', last_version=True) #magnetic field, this time in SC coords
+                #pys.projects.psp.fields(trange=[uniq_dates[j],uniq_next[j]], datatype='mag_SC_4_Sa_per_Cyc', level='l2', last_version=True) #magnetic field, this time in SC coords
                 
-                #mag_data = pyt.get_data('psp_fld_l2_mag_SC_4_Sa_per_Cyc')
-                mag_data = pyt.get_data('MAGF_INST')
+                #mag_data = pys.get_data('psp_fld_l2_mag_SC_4_Sa_per_Cyc')
+                mag_data = pys.get_data('MAGF_INST')
                 
                 mag_time_arr = mag_data[0]
                 mag_data_arr = mag_data[1]
@@ -2531,7 +2525,7 @@ def ion_epoch(plot='epoch',no_enc_7=False, no_enc_1=False, win_len=1,resolution=
             
             if plot == 'epoch' or plot == 'all':
 
-                savepath = '/Users/besh2109/Desktop/PSP_epoch/ion_epoch/'
+                savepath = output_path('PSP_epoch/ion_epoch/')
 
                 if not by_Rs:
                     if i==0:
@@ -2666,7 +2660,7 @@ def ion_epoch(plot='epoch',no_enc_7=False, no_enc_1=False, win_len=1,resolution=
                 #fis1 = plt.figure(figsize=(15,10))
                 #axs1 = fis1.add_subplot(131)
 
-                savepath = '/Users/besh2109/Desktop/PSP_epoch/ion_dist/'
+                savepath = output_path('PSP_epoch/ion_dist/')
                 
                 if not by_Rs:
                     if i==0:
@@ -2808,7 +2802,7 @@ def ion_epoch(plot='epoch',no_enc_7=False, no_enc_1=False, win_len=1,resolution=
                 #fis1 = plt.figure(figsize=(15,10))
                 #axs1 = fis1.add_subplot(131)
 
-                savepath = '/Users/besh2109/Desktop/PSP_epoch/ion_beta/'
+                savepath = output_path('PSP_epoch/ion_beta/')
                 
                 if not by_Rs:
                     if i==0:
@@ -2931,9 +2925,9 @@ def elec_epoch(plot='epoch',no_enc_7=False, no_enc_1=False, win_len=1, by_Rs=Fal
             
             if i==0:
                 csv_filename = 'harmwave_master_arch.csv'
-                # csv_path='/Users/besh2109/Desktop/psp_islands/wave_data/sorted_csvs/'
-                csv_path='/Users/besh2109/Desktop/PSP_epoch/wave_dates/'
-                strahl_path = '/Users/besh2109/Desktop/psp_strahl_width/'
+                # csv_path=output_path('psp_islands/wave_data/sorted_csvs/')
+                csv_path=output_path('PSP_epoch/wave_dates/')
+                strahl_path = output_path('psp_strahl_width/')
                 name = 'All Encounters'
                 if no_enc_7:
                     name = name+' sans 7'
@@ -2942,16 +2936,16 @@ def elec_epoch(plot='epoch',no_enc_7=False, no_enc_1=False, win_len=1, by_Rs=Fal
 
             else:
                 csv_filename = 'enc_'+str(i)+'_harmwave_arch.csv'
-                # csv_path = '/Users/besh2109/Desktop/psp_islands/wave_data/sorted_csvs/Enc'+str(i)+'/'
-                csv_path='/Users/besh2109/Desktop/PSP_epoch/wave_dates/'
-                strahl_path = '/Users/besh2109/Desktop/psp_strahl_width/'
+                # csv_path = output_path('psp_islands/wave_data/sorted_csvs/Enc')+str(i)+'/'
+                csv_path=output_path('PSP_epoch/wave_dates/')
+                strahl_path = output_path('psp_strahl_width/')
                 name = 'Encounter '+str(i)
         
         else:
             csv_filename = 'harmwave_master_arch.csv'
-            # csv_path='/Users/besh2109/Desktop/psp_islands/wave_data/sorted_csvs/'
-            csv_path='/Users/besh2109/Desktop/PSP_epoch/wave_dates/'
-            strahl_path = '/Users/besh2109/Desktop/psp_strahl_width/'
+            # csv_path=output_path('psp_islands/wave_data/sorted_csvs/')
+            csv_path=output_path('PSP_epoch/wave_dates/')
+            strahl_path = output_path('psp_strahl_width/')
             strahl_file = 'Enc'+str(i)+'_PRELIMSTRAHLWIDTH.csv'
             
             if i==0:
@@ -3038,8 +3032,8 @@ def elec_epoch(plot='epoch',no_enc_7=False, no_enc_1=False, win_len=1, by_Rs=Fal
             for j in range(len(uniq_dates)): #gather data for each day range(2):#
 
                 """ PSP Positional data """
-                # pys.psp.fields(trange=[uniq_dates[j],uniq_next[j]], datatype='ephem_eclipj2000', level='l1') #going to be used to plot parker position
-                # pos_data = pyt.get_data('position')
+                # pys.projects.psp.fields(trange=[uniq_dates[j],uniq_next[j]], datatype='ephem_eclipj2000', level='l1') #going to be used to plot parker position
+                # pos_data = pys.get_data('position')
 
                 # pos_time_arr = pos_data[0]
                 # pos_data_arr = pos_data[1]
@@ -3076,21 +3070,21 @@ def elec_epoch(plot='epoch',no_enc_7=False, no_enc_1=False, win_len=1, by_Rs=Fal
                 
                 #core temperature, perp and parallel
                 
-                temp_path = '/Users/besh2109/Desktop/psp_electrons/'
+                temp_path = output_path('psp_electrons/')
                 temp_file = 'coret_e1toe8.tplot'
                 
-                drift_path = '/Users/besh2109/Desktop/psp_electrons/'
+                drift_path = output_path('psp_electrons/')
                 drift_file = 'coredrift_e1toe8.tplot'
                 
-                cutoff_path = '/Users/besh2109/Desktop/psp_electrons/'
+                cutoff_path = output_path('psp_electrons/')
                 cutoff_file = 'cutoffs_e1toe7.tplot'
                 
-                pyt.tplot_restore(temp_path+temp_file)
-                pyt.tplot_restore(drift_path+drift_file)
-                pyt.tplot_restore(cutoff_path+cutoff_file)
+                pys.tplot_restore(temp_path+temp_file)
+                pys.tplot_restore(drift_path+drift_file)
+                pys.tplot_restore(cutoff_path+cutoff_file)
                 
-                par_data_tmp = pyt.get_data('coretpar')
-                per_data_tmp = pyt.get_data('coretperp')
+                par_data_tmp = pys.get_data('coretpar')
+                per_data_tmp = pys.get_data('coretperp')
                 
                 tpar_time_arr = par_data_tmp[0]
                 tpar_data_arr = par_data_tmp[1]
@@ -3098,12 +3092,12 @@ def elec_epoch(plot='epoch',no_enc_7=False, no_enc_1=False, win_len=1, by_Rs=Fal
                 tper_time_arr = per_data_tmp[0]
                 tper_data_arr = per_data_tmp[1]
                 
-                drift_data_tmp = pyt.get_data('coredrift')
+                drift_data_tmp = pys.get_data('coredrift')
                 
                 drift_time_arr = drift_data_tmp[0]
                 drift_data_arr = drift_data_tmp[1]
                 
-                cut_data_tmp = pyt.get_data('cutoff_sunward')
+                cut_data_tmp = pys.get_data('cutoff_sunward')
                 
                 cut_time_arr = cut_data_tmp[0]
                 cut_data_arr = cut_data_tmp[1]
@@ -3455,7 +3449,7 @@ def elec_epoch(plot='epoch',no_enc_7=False, no_enc_1=False, win_len=1, by_Rs=Fal
                     
                 if plot == 'epoch' or plot == 'all':
     
-                    savepath = '/Users/besh2109/Desktop/PSP_epoch/elec_epoch/'
+                    savepath = output_path('PSP_epoch/elec_epoch/')
     
                     if not by_Rs:
                         if i==0:
@@ -3584,7 +3578,7 @@ def elec_epoch(plot='epoch',no_enc_7=False, no_enc_1=False, win_len=1, by_Rs=Fal
                     
                 if plot == 'dist' or plot == 'all':
     
-                    savepath = '/Users/besh2109/Desktop/PSP_epoch/elec_dist/'
+                    savepath = output_path('PSP_epoch/elec_dist/')
     
                     if not by_Rs:
                         if i==0:
@@ -3868,8 +3862,8 @@ def print_numbers(wavelen=90, no_enc_1=False, no_enc_7=False):
     
 
     csv_filename = 'harmwave_master_arch.csv'
-    # csv_path='/Users/besh2109/Desktop/psp_islands/wave_data/sorted_csvs/'
-    csv_path='/Users/besh2109/Desktop/PSP_epoch/wave_dates/'
+    # csv_path=output_path('psp_islands/wave_data/sorted_csvs/')
+    csv_path=output_path('PSP_epoch/wave_dates/')
    
     df = pd.read_csv(csv_path+csv_filename)
     bf = df.to_numpy()
@@ -3980,15 +3974,15 @@ def print_numbers(wavelen=90, no_enc_1=False, no_enc_7=False):
     
 def core_check(wavelen= 90, win_len=1, datatype='coredrift'):
     csv_filename = 'harmwave_master_arch.csv'
-    csv_path='/Users/besh2109/Desktop/PSP_epoch/wave_dates/'
+    csv_path=output_path('PSP_epoch/wave_dates/')
         
-    drift_path = '/Users/besh2109/Desktop/psp_electrons/'
+    drift_path = output_path('psp_electrons/')
     drift_file = 'coredrift_e1toe8.tplot'
     
-    temp_path = '/Users/besh2109/Desktop/psp_electrons/'
+    temp_path = output_path('psp_electrons/')
     temp_file = 'coret_e1toe8.tplot'
     
-    cut_path = '/Users/besh2109/Desktop/psp_electrons/'
+    cut_path = output_path('psp_electrons/')
     cut_file = 'cutoffs_e1toe7.tplot'
 
     df = pd.read_csv(csv_path+csv_filename)
@@ -4011,19 +4005,19 @@ def core_check(wavelen= 90, win_len=1, datatype='coredrift'):
     window_start = np.array(wave_start - win_len*af[:,1])#*(1/3)) #complete epoch analysis for window larger than wave itself
     window_end = np.array(wave_end + win_len*af[:,1])#*(1/3))     #want to see if theres a difference between times during and before/after events
     
-    pyt.tplot_restore(drift_path+drift_file)
-    pyt.tplot_restore(temp_path+temp_file)
-    pyt.tplot_restore(cut_path+cut_file)
+    pys.tplot_restore(drift_path+drift_file)
+    pys.tplot_restore(temp_path+temp_file)
+    pys.tplot_restore(cut_path+cut_file)
     
-    drift_data_tmp = pyt.get_data('coredrift')
+    drift_data_tmp = pys.get_data('coredrift')
     
     drift_time_arr = drift_data_tmp[0]
     drift_data_arr = np.abs(drift_data_tmp[1])
     drift_time_arr = np.delete(drift_time_arr,np.isnan(drift_data_arr))
     drift_data_arr = np.delete(drift_data_arr,np.isnan(drift_data_arr))
     
-    tper_data_tmp = pyt.get_data('coretperp')
-    tpar_data_tmp = pyt.get_data('coretpar')
+    tper_data_tmp = pys.get_data('coretperp')
+    tpar_data_tmp = pys.get_data('coretpar')
     
     tper_time_arr = tper_data_tmp[0]
     tper_data_arr = tper_data_tmp[1]
@@ -4043,7 +4037,7 @@ def core_check(wavelen= 90, win_len=1, datatype='coredrift'):
     anis_time_arr = np.delete(anis_time_arr,np.isnan(anis_data_arr))
     anis_data_arr = np.delete(anis_data_arr,np.isnan(anis_data_arr))
     
-    cut_data_tmp = pyt.get_data('cutoff_sunward')
+    cut_data_tmp = pys.get_data('cutoff_sunward')
     
     cut_time_arr = cut_data_tmp[0]
     cut_data_arr = cut_data_tmp[1]
@@ -4053,28 +4047,28 @@ def core_check(wavelen= 90, win_len=1, datatype='coredrift'):
     if datatype == 'coredrift':
         time_arr = drift_time_arr
         data_arr = drift_data_arr
-        savepath = '/Users/besh2109/Desktop/psp_electrons/core_dists/'
+        savepath = output_path('psp_electrons/core_dists/')
         savetag = 'driftplot_'
         name = 'Core Drift'
         units = 'km/s'
     elif datatype == 'temp':
         time_arr = temp_time_arr
         data_arr = temp_data_arr  
-        savepath = '/Users/besh2109/Desktop/psp_electrons/temp_dists/'
+        savepath = output_path('psp_electrons/temp_dists/')
         savetag = 'tempplot_'
         name = 'Temperature'
         units = 'eV'
     elif datatype == 'anis':
         time_arr = anis_time_arr
         data_arr = anis_data_arr    
-        savepath = '/Users/besh2109/Desktop/psp_electrons/anis_dists/'
+        savepath = output_path('psp_electrons/anis_dists/')
         savetag = 'elecanisplot_'
         name = 'Temperature Anisotropy'
         units = 'Tper/Tpar'
     elif datatype == 'cutoff':
         time_arr = cut_time_arr
         data_arr = cut_data_arr    
-        savepath = '/Users/besh2109/Desktop/psp_electrons/cut_dists/'
+        savepath = output_path('psp_electrons/cut_dists/')
         savetag = 'cutoffplot_'
         name = 'Sunward Cutoff Speed'
         units = 'km/s'
@@ -4243,7 +4237,7 @@ def core_check(wavelen= 90, win_len=1, datatype='coredrift'):
         
 def output_dates(wavelen=90, no_enc_1=True, no_enc_7=True, enc='all',rand=False,rand_num=None):
     csv_filename = 'harmwave_master_arch.csv'
-    csv_path='/Users/besh2109/Desktop/PSP_epoch/wave_dates/'
+    csv_path=output_path('PSP_epoch/wave_dates/')
     out_tag = ''
     
     if enc != 'all':
@@ -4253,7 +4247,7 @@ def output_dates(wavelen=90, no_enc_1=True, no_enc_7=True, enc='all',rand=False,
     if rand == True:
         out_tag = out_tag+'_rand'
     
-    csv_savepath = '/Users/besh2109/Desktop/PSP_epoch/wave_dates/random_dates/'
+    csv_savepath = output_path('PSP_epoch/wave_dates/random_dates/')
     csv_savename = 'output_dates'+out_tag+'.csv'
     
     df = pd.read_csv(csv_path+csv_filename)
@@ -4317,8 +4311,8 @@ def ion_epoch_2(plot='epoch',no_enc_7=False, no_enc_1=False, win_len=1,resolutio
         if not by_Rs:
             if i==0:
                 csv_filename = 'harmwave_master_arch.csv'
-                # csv_path='/Users/besh2109/Desktop/psp_islands/wave_data/sorted_csvs/'
-                csv_path='/Users/besh2109/Desktop/PSP_epoch/wave_dates/'
+                # csv_path=output_path('psp_islands/wave_data/sorted_csvs/')
+                csv_path=output_path('PSP_epoch/wave_dates/')
                 if no_enc_7:
                     name = 'All Encounters sans 7'
                 elif no_enc_1:
@@ -4327,16 +4321,16 @@ def ion_epoch_2(plot='epoch',no_enc_7=False, no_enc_1=False, win_len=1,resolutio
                     name = 'All Encounters'
             else:
                 csv_filename = 'enc_'+str(i)+'_harmwave_arch.csv'
-                # csv_path = '/Users/besh2109/Desktop/psp_islands/wave_data/sorted_csvs/Enc'+str(i)+'/'
-                csv_path='/Users/besh2109/Desktop/PSP_epoch/wave_dates/'
-                savepath = '/Users/besh2109/Desktop/psp_islands/wave_data/sorted_csvs/histograms/'
+                # csv_path = output_path('psp_islands/wave_data/sorted_csvs/Enc')+str(i)+'/'
+                csv_path=output_path('PSP_epoch/wave_dates/')
+                savepath = output_path('psp_islands/wave_data/sorted_csvs/histograms/')
                 savename = 'Enc_'+str(i)+'_mag_epoch.png'
                 name = 'Encounter '+str(i)
         
         else:
             csv_filename = 'harmwave_master_arch.csv'
-            # csv_path='/Users/besh2109/Desktop/psp_islands/wave_data/sorted_csvs/'
-            csv_path='/Users/besh2109/Desktop/PSP_epoch/wave_dates/'
+            # csv_path=output_path('psp_islands/wave_data/sorted_csvs/')
+            csv_path=output_path('PSP_epoch/wave_dates/')
             if i==0:
                 if no_enc_7:
                     name = 'All Radial Distances sans Enc 7'
@@ -4402,7 +4396,7 @@ def ion_epoch_2(plot='epoch',no_enc_7=False, no_enc_1=False, win_len=1,resolutio
             
             r_data = []
             
-            filepath = '/Users/besh2109/Desktop/Tperp_Tpar/'
+            filepath = output_path('Tperp_Tpar/')
             
             filenames = []
             files=[]
@@ -4507,7 +4501,7 @@ def ion_epoch_2(plot='epoch',no_enc_7=False, no_enc_1=False, win_len=1,resolutio
     
             if plot == 'epoch' or plot == 'all':
 
-                savepath = '/Users/besh2109/Desktop/PSP_epoch/ion_epoch_2/'
+                savepath = output_path('PSP_epoch/ion_epoch_2/')
 
                 if not by_Rs:
                     if i==0:
@@ -4637,7 +4631,7 @@ def ion_epoch_2(plot='epoch',no_enc_7=False, no_enc_1=False, win_len=1,resolutio
             #     #fis1 = plt.figure(figsize=(15,10))
             #     #axs1 = fis1.add_subplot(131)
 
-            #     savepath = '/Users/besh2109/Desktop/PSP_epoch/ion_dist/'
+            #     savepath = output_path('PSP_epoch/ion_dist/')
                 
             #     if not by_Rs:
             #         if i==0:
@@ -4779,7 +4773,7 @@ def ion_epoch_2(plot='epoch',no_enc_7=False, no_enc_1=False, win_len=1,resolutio
             #     #fis1 = plt.figure(figsize=(15,10))
             #     #axs1 = fis1.add_subplot(131)
 
-            #     savepath = '/Users/besh2109/Desktop/PSP_epoch/ion_beta/'
+            #     savepath = output_path('PSP_epoch/ion_beta/')
                 
             #     if not by_Rs:
             #         if i==0:
@@ -4883,8 +4877,8 @@ def ion_epoch_2(plot='epoch',no_enc_7=False, no_enc_1=False, win_len=1,resolutio
 def ion_check(no_enc_7=False, no_enc_1=False, win_len=1,resolution=4,wavelen=90):
 
     csv_filename = 'harmwave_master_arch.csv'
-    # csv_path='/Users/besh2109/Desktop/psp_islands/wave_data/sorted_csvs/'
-    csv_path='/Users/besh2109/Desktop/PSP_epoch/wave_dates/'
+    # csv_path=output_path('psp_islands/wave_data/sorted_csvs/')
+    csv_path=output_path('PSP_epoch/wave_dates/')
     if no_enc_7:
         name = 'All Encounters sans 7'
     elif no_enc_1:
@@ -4944,8 +4938,8 @@ def ion_check(no_enc_7=False, no_enc_1=False, win_len=1,resolution=4,wavelen=90)
         for j in range(len(uniq_dates)): #gather data for each day range(2):#
 
             """ PSP Positional data """
-            # pys.psp.fields(trange=[uniq_dates[j],uniq_next[j]], datatype='ephem_eclipj2000', level='l1') #going to be used to plot parker position
-            # pos_data = pyt.get_data('position')
+            # pys.projects.psp.fields(trange=[uniq_dates[j],uniq_next[j]], datatype='ephem_eclipj2000', level='l1') #going to be used to plot parker position
+            # pos_data = pys.get_data('position')
 
             # pos_time_arr = pos_data[0]
             # pos_data_arr = pos_data[1]
@@ -4960,27 +4954,27 @@ def ion_check(no_enc_7=False, no_enc_1=False, win_len=1,resolution=4,wavelen=90)
                 enc1check = False
                 
             if enc1check:
-                pys.psp.spc(trange=[uniq_dates[j],uniq_next[j]], level='L3')
-                dens_data = pyt.get_data('np_fit')
+                pys.projects.psp.spc(trange=[uniq_dates[j],uniq_next[j]], level='L3')
+                dens_data = pys.get_data('np_fit')
                 # print(vel_data)
                 dens_time_arr = dens_data[0]
                 dens_data_arr = dens_data[1]
                 # print('spc')
             
             else:
-                pys.psp.spi(trange=[uniq_dates[j],uniq_next[j]], datatype='spi_sf00', level='L3')
+                pys.projects.psp.spi(trange=[uniq_dates[j],uniq_next[j]], datatype='spi_sf00', level='L3')
                 
                 
-                dens_data = pyt.get_data('DENS')
+                dens_data = pys.get_data('DENS')
                 
                 dens_time_arr = dens_data[0]
                 dens_data_arr = dens_data[1]
             
             """ QTN electron data """
             
-            pys.psp.fields(trange=[uniq_dates[j],uniq_next[j]],datatype='sqtn_rfs_V1V2',level='l3')
+            pys.projects.psp.fields(trange=[uniq_dates[j],uniq_next[j]],datatype='sqtn_rfs_V1V2',level='l3')
             
-            qtn_data = pyt.get_data('electron_density')
+            qtn_data = pys.get_data('electron_density')
             
             qtn_time_arr = qtn_data[0]
             qtn_data_arr = qtn_data[1]

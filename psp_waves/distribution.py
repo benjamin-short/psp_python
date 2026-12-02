@@ -8,17 +8,12 @@ Created on Wed Jul 14 16:48:41 2021
 
 import numpy as np
 from numpy.linalg import inv
-from scipy.io import readsav
 from scipy import integrate
+from .config import output_path, get_spedas_data_dir
 import pyspedas as pys
-import pytplot as pyt
 import os
-import pandas as pd
-import math
 import matplotlib.pyplot as plt
 from matplotlib import cm
-from matplotlib.ticker import LinearLocator
-import cdflib
 
 def distribution(trange=['2018-11-07/07:40:00','2018-11-07/08:20:00']):
     
@@ -27,11 +22,11 @@ def distribution(trange=['2018-11-07/07:40:00','2018-11-07/08:20:00']):
     
     evtoJ = 1.6022e-19 #eV to J conversion
     
-    pys.psp.fields(trange=trange, datatype='dfb_ac_spec', level='l2')
+    pys.projects.psp.fields(trange=trange, datatype='dfb_ac_spec', level='l2')
     
-    pys.psp.fields(trange=trange, datatype='mag_SC_4_Sa_per_Cyc',level='l2',last_version=True)
+    pys.projects.psp.fields(trange=trange, datatype='mag_SC_4_Sa_per_Cyc',level='l2',last_version=True)
     
-    mag_data = pyt.get_data('psp_fld_l2_mag_SC_4_Sa_per_Cyc')
+    mag_data = pys.get_data('psp_fld_l2_mag_SC_4_Sa_per_Cyc')
     
     mag_time_arr = mag_data[0]
     mag_data_arr = mag_data[1]
@@ -42,40 +37,41 @@ def distribution(trange=['2018-11-07/07:40:00','2018-11-07/08:20:00']):
     date_form_1 = pys.time_string(date_flt_str,fmt='/%Y/%m/')
     date_form_2 = pys.time_string(date_flt_str,fmt='%Y%m%d')
     
-    rot_path = '/Users/besh2109/spedas_data/psp/data/sci/sweap/spi/L3/spi_sf00'+date_form_1
+    rot_path = get_spedas_data_dir('psp/data/sci/sweap/spi/L3/spi_sf00')+date_form_1
     rot_file = 'psp_swp_spi_sf00_L3_mom_INST_'+date_form_2+'_v02.cdf' 
                 
     if os.path.isfile(rot_path+rot_file):
-        pyt.cdf_to_tplot(rot_path+rot_file)
+        pys.cdf_to_tplot(rot_path+rot_file)
     else:
-        pys.psp.spi(trange=trange, datatype='spi_sf00', level='L3')
+        pys.projects.psp.spi(trange=trange, datatype='spi_sf00', level='L3')
         
-    tens_data = pyt.get_data('T_TENSOR') #given in eV
+    tens_data = pys.get_data('T_TENSOR') #given in eV
                 
     tens_time_arr = tens_data[0]
     tens_data_arr = tens_data[1]
     
+    import cdflib
     rot_cdf = cdflib.CDF(rot_path+rot_file)
     
     rot_mat_ins_sc = rot_cdf.varget('ROTMAT_SC_INST')
     rot_mat_ins_sc_inv = inv(rot_mat_ins_sc)
     
-    dens_data = pyt.get_data('DENS')
+    dens_data = pys.get_data('DENS')
     
     dens_time_arr = dens_data[0]
     dens_data_arr = dens_data[1]
     
-    temp_path = '/Users/besh2109/Desktop/psp_core_temp/'
+    temp_path = output_path('psp_core_temp/')
     temp_file = 'coret_e1toe8.tplot'
     
-    drift_path = '/Users/besh2109/Desktop/psp_core_drift/'
+    drift_path = output_path('psp_core_drift/')
     drift_file = 'coredrift_e1toe8.tplot'
     
-    pyt.tplot_restore(temp_path+temp_file)
-    pyt.tplot_restore(drift_path+drift_file)
+    pys.tplot_restore(temp_path+temp_file)
+    pys.tplot_restore(drift_path+drift_file)
     
-    par_data_tmp = pyt.get_data('coretpar')
-    per_data_tmp = pyt.get_data('coretperp')
+    par_data_tmp = pys.get_data('coretpar')
+    per_data_tmp = pys.get_data('coretperp')
     
     tpar_time_arr = par_data_tmp[0]
     tpar_data_arr = par_data_tmp[1]
@@ -83,7 +79,7 @@ def distribution(trange=['2018-11-07/07:40:00','2018-11-07/08:20:00']):
     tper_time_arr = per_data_tmp[0]
     tper_data_arr = per_data_tmp[1]
     
-    drift_data_tmp = pyt.get_data('coredrift')
+    drift_data_tmp = pys.get_data('coredrift')
     
     drift_time_arr = drift_data_tmp[0]
     drift_data_arr = drift_data_tmp[1]

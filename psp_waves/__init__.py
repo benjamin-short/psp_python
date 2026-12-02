@@ -13,7 +13,6 @@ from .wave_sort import event_find
 from .wave_sort import event_sort
 from .wave_sort import wave_sort
 from .harmonic_wave import harm_wave_id
-from .harmonic_wave import quiescent_id
 from .wave_analysis import wave_2d_hist
 from .wave_analysis import wave_hist
 from .wave_analysis import py_archipelago
