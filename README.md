@@ -73,26 +73,26 @@ From here you can set your environment variables.
 
 Some important environment variables:
 
-Password and Username for the FIELDS team: 
+Password and Username for the FIELDS team:
 'PSP_FIELDS_ID',
 'PSP_FIELDS_PW'
 
 Password and Username for the SWEAP team:
-'PSP_SWEAP_ID',
-'PSP_SWEAP_PW'
-
-Password and Username for the ISOIS team:
-'PSP_ISOIS_ID',
-'PSP_ISOIS_PW'
+'PSP_SWEAP_ID_BERK',
+'PSP_SWEAP_PW_BERK'
 
 If you do not have credentials for these, pyspedas will download data from the public servers only.
 
-Paths to store your data: 
+Paths to store your data:
 'SPEDAS_DATA_DIR',
 'PSP_DATA_DIR'
 
-If you dont have one of these set, pyspedas will store any downloaded data in whatever 
+If you dont have one of these set, pyspedas will store any downloaded data in whatever
 directory your Terminal/Command Prompt is in currently. Kind of annoying.
+
+Optional:
+'PSP_BRAZIL_DATA_DIR' — directory holding the saved Brazil plot data. Defaults to
+~/Documents/BrazilPlots/.
 
 To set environment variables:
 
@@ -115,18 +115,15 @@ and this should install everything you need.
 
 Once that is done, download this repository.
 
-Pyspedas on its own doesnt know where or how to download data from servers other than
-NASAs public servers. In this repository we've told it how to do that.
+This repository no longer ships its own `psp` folder. The PSP data loading comes from the
+installed pyspedas package (`pyspedas.projects.psp`), which supports unpublished-data downloads
+via explicit `username`/`password` arguments.
 
-Locate the folder that your pyspedas package is stored in.
-
-For Mac that folder is:
-
-/Users/*username*/opt/anaconda3/envs/*your env*/lib/python3.8/site-packages/pyspedas/
-
-Inside the pyspedas folder, locate the "psp" folder.
-
-*Replace that "psp" folder with the same folder but from this repository.*
+The `psp_regions` pipeline reads your credentials from the environment variables documented above
+(e.g. `PSP_FIELDS_ID`/`PSP_FIELDS_PW`) and passes them to the installed pyspedas as `username` and
+`password` keyword arguments, so no folder replacement is needed. If you have credentials for the
+FIELDS or SWEAP teams, data downloads will use the team's secure server; otherwise pyspedas falls
+back to the public SPDF server.
 
 Once that is done, you are ready to begin work!
 
@@ -142,26 +139,28 @@ On the new line:
 
 """
 import pyspedas
-from pytplot import tplot
+import pyspedas.projects.psp as psp
+from pyspedas import tplot
 
-fields_vars = pyspedas.psp.fields(trange=['2018-11-5', '2018-11-5/06:00'], datatype='mag_RTN', level='l2') 
+fields_vars = psp.fields(trange=['2018-11-5', '2018-11-5/06:00'], datatype='mag_rtn', level='l2')
 
 tplot('psp_fld_l2_mag_RTN')
 """
 
-More examples: https://github.com/spedas/pyspedas/tree/master/pyspedas/psp
+More examples: https://pyspedas.readthedocs.io/en/latest/psp.html
 
 If you are familiar with IDLs SPEDAS routines, several of the original and most useful functions are present
 in the python release.
 
 """
 import pyspedas as pys
-import pytplot as pyt
+import pyspedas.projects.psp as psp
+from pyspedas import get_data
 from matplotlib import pyplot as plt
 
-mag = pys.psp.fields(trange=['2018-11-5', '2018-11-5/06:00'], datatype='mag_RTN', level='l2') 
+mag = psp.fields(trange=['2018-11-5', '2018-11-5/06:00'], datatype='mag_rtn', level='l2') 
 
-mag_data = pyt.get_data('psp_fld_l2_mag_RTN')
+mag_data = get_data('psp_fld_l2_mag_RTN')
 
 mag_time_arr = mag_data[0]  # the Epoch time of N magnetic field data points.
 mag_data_arr = mag_data[1] # 2d array with 3xN data points. (3 magnetic field channels, N data points)
