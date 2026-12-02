@@ -181,3 +181,9 @@ leg.legendHandles[2].set_linewidth(1.0)
 
 plt.show()
 """
+
+# Quiescent solar wind (psp_regions)
+
+See [psp_regions/USERS_GUIDE.md](psp_regions/USERS_GUIDE.md) for how to identify quiescent regions,
+run the cross-helicity analysis, and make the analysis plots. Helper scripts are in
+`psp_regions/scripts/`.
