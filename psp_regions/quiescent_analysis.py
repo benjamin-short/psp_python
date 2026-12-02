@@ -2689,6 +2689,11 @@ def quiescent_histograms(enc='all',enc_radius=45,plot='all',dtype='ion_anis',com
             if len(q_where) == 0:
                 enc_q_count+=1
         
+        if len(q_time) == 0:
+            # no quiescent region of this encounter has valid data inside the window
+            print('WARNING: no valid data inside any quiescent region for encounter '+str(i)+'; skipping it.')
+            continue
+        
         q_time = np.concatenate(q_time,axis=0)
         q_data = np.concatenate(q_data,axis=0)
         q_time_dif = np.concatenate(q_dif,axis=0)
