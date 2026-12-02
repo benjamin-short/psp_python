@@ -1904,7 +1904,7 @@ def brazil(enc='no 1',enc_radius=45,plot='all'):
             bins = radial_bins[j]
             
             tplot_savename = 'Brazil_data_'+str(bins[0])+'_to_'+str(bins[1])+'_Rs.cdf'
-            tplot_savepath = str(Path('~/Documents/BrazilPlots/').expanduser()) + '/'   
+            tplot_savepath = str(Path(CONFIG['brazil_data_dir']).expanduser()) + '/'   
             
             q_rad_where = np.where((q_pos_full>bins[0])&(q_pos_full<bins[1]))
             q_rad_where = q_rad_where[0]
@@ -3510,7 +3510,7 @@ def brazil_analysis(span_cut=True, bin_num=28): #made a seperate plotting routin
         bins = radial_bins[j]
         
         tplot_savename = 'Brazil_data_'+str(bins[0])+'_to_'+str(bins[1])+'_Rs.cdf'
-        tplot_savepath = str(Path('~/Documents/BrazilPlots/').expanduser()) + '/'   
+        tplot_savepath = str(Path(CONFIG['brazil_data_dir']).expanduser()) + '/'   
         
         pys.tplot_restore(tplot_savepath+tplot_savename)
 
@@ -3934,7 +3934,7 @@ def alf_hist(span_cut=True,save=False):
         bins = radial_bins[i]
         
         tplot_savename = 'Brazil_data_'+str(bins[0])+'_to_'+str(bins[1])+'_Rs.cdf'
-        tplot_savepath = str(Path('~/Documents/BrazilPlots/').expanduser()) + '/'   
+        tplot_savepath = str(Path(CONFIG['brazil_data_dir']).expanduser()) + '/'   
         
         pys.tplot_restore(tplot_savepath+tplot_savename)
 

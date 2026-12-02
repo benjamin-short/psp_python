@@ -27,6 +27,11 @@ if os.environ.get('SPEDAS_DATA_DIR'):
 if os.environ.get('PSP_DATA_DIR'):
     CONFIG['local_data_dir'] = os.environ['PSP_DATA_DIR']
 
+# Directory holding the saved Brazil plot data (Brazil_data_<lo>_to_<hi>_Rs.cdf) that
+# brazil(plot='radial') writes and brazil_analysis/alf_hist read. Override with
+# PSP_BRAZIL_DATA_DIR to keep runs for different region sets from overwriting each other.
+CONFIG['brazil_data_dir'] = os.environ.get('PSP_BRAZIL_DATA_DIR', '~/Documents/BrazilPlots/')
+
 # Directory holding the quiescent-region CSVs read by the analysis tools.
 # Defaults to the radial-reference (r_hat) bin, which is also the fallback;
 # override with PSP_REGION_DATA_DIR.
