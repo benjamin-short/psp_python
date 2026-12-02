@@ -3338,6 +3338,122 @@ def dura_r_plot(enc='all',enc_radius=67):
         
     breakpoint()
     
+def brazil_all_radial(enc=None, enc_radius=45, icme_window=('2022-09-06/15:25','2022-09-07/12:25'), save_path=None):
+    """Single Brazil plot (temperature anisotropy vs beta parallel) of all data.
+
+    Every point from quiescent and non-quiescent intervals is drawn at once,
+    colored by radial distance and drawn in order of radial distance (farthest
+    first, so the nearest data sit on top). The quiescent-interval density is
+    overlaid as contours, and the ICME wake interval (kept in, unlike brazil())
+    is drawn in a separate color. Encounters without saved ion thermal products
+    are skipped with a warning.
+    """
+    if enc is None:
+        enc = list(range(1,25))
+    elif type(enc) is int:
+        enc = [enc]
+    enc = encs_with_thermal_products(enc)
+
+    csv_path = str(Path(CONFIG['region_data_dir']).expanduser()) + '/'
+    prod_path = str(Path('~/Documents/Temperature Products/Ions v1/').expanduser()) + '/'
+    icme_start = pys.time_float(icme_window[0])
+    icme_end = pys.time_float(icme_window[1])
+
+    beta_all, anis_all, pos_all, q_flag_all, icme_flag_all = [], [], [], [], []
+    for i in enc:
+        pys.tplot_restore(prod_path+'enc_'+str(i)+'_ion_thermal_products.cdf')
+        pos_data = pys.get_data('position_Rs')
+        anis_data = pys.get_data('T_anisotropy_ben')
+        beta_data = pys.get_data('beta_par')
+        time_arr = anis_data[0]
+        position = pos_data[1]
+        anis = anis_data[1]
+        beta = beta_data[1]
+        pys.del_data()
+
+        inside = position < enc_radius
+        time_arr, position, anis, beta = time_arr[inside], position[inside], anis[inside], beta[inside]
+
+        q_df = pd.read_csv(csv_path+'enc_'+str(i)+'_regions_raw.csv')
+        q_starts = np.array(pys.time_float(q_df['start dates'].to_numpy()))
+        q_ends = np.array(pys.time_float(q_df['end dates'].to_numpy()))
+        in_q = np.zeros(len(time_arr), dtype=bool)
+        for q_start, q_end in zip(q_starts, q_ends):
+            in_q |= (time_arr > q_start) & (time_arr < q_end)
+
+        beta_all.append(beta)
+        anis_all.append(anis)
+        pos_all.append(position)
+        q_flag_all.append(in_q)
+        icme_flag_all.append((time_arr > icme_start) & (time_arr < icme_end))
+
+    beta_all = np.concatenate(beta_all)
+    anis_all = np.concatenate(anis_all)
+    pos_all = np.concatenate(pos_all)
+    q_flag_all = np.concatenate(q_flag_all)
+    icme_flag_all = np.concatenate(icme_flag_all)
+
+    good = np.isfinite(beta_all) & np.isfinite(anis_all) & (beta_all > 0) & (anis_all > 0)
+    beta_all, anis_all, pos_all = beta_all[good], anis_all[good], pos_all[good]
+    q_flag_all, icme_flag_all = q_flag_all[good], icme_flag_all[good]
+    print('Points plotted: '+str(len(beta_all))+' total, '+str(int(q_flag_all.sum()))
+          +' quiescent, '+str(int(icme_flag_all.sum()))+' in the ICME wake window')
+
+    inst_x = np.logspace(np.log10(0.0001), np.log10(50.0),200)
+    inst_anis_ion_cyc = (1 + 0.65/(inst_x+0.0004)**0.4) #Ion Cyclotron Instability, Hellinger 2006
+    inst_anis_par_firehose = (1 - 0.47/(inst_x-0.59)**0.53) #Parallel Firehose, Hellinger 2006
+
+    fig = plt.figure(figsize=(11,10))
+    gs = gridspec.GridSpec(1,2, width_ratios=[4,0.2])
+    axs = fig.add_subplot(gs[0])
+
+    order = np.argsort(-pos_all) #farthest first so the nearest data are drawn on top
+    sct = axs.scatter(beta_all[order], anis_all[order], marker=',', c=pos_all[order], s=1, zorder=1, cmap='viridis_r',
+                      vmin=np.nanmin(pos_all), vmax=enc_radius, rasterized=True)
+
+    if icme_flag_all.any():
+        axs.scatter(beta_all[icme_flag_all], anis_all[icme_flag_all], marker='.', c='magenta', s=3, zorder=4,
+                    label='ICME wake ('+icme_window[0]+' - '+icme_window[1]+')')
+
+    if q_flag_all.sum() > 10:
+        x_space = np.logspace(np.log10(0.0001), np.log10(30.0), 28)
+        y_space = np.logspace(np.log10(0.1), np.log10(10.0), 28)
+        hist2d, xedge, yedge = np.histogram2d(beta_all[q_flag_all], anis_all[q_flag_all], bins=(x_space,y_space))
+        xcenters = (xedge[:-1] + xedge[1:]) / 2
+        ycenters = (yedge[:-1] + yedge[1:]) / 2
+        # start at 5% of the peak density so the outline is not set by a few stray points
+        contour_levels = hist2d.max() * np.array([0.05, 0.1, 0.2, 0.35, 0.5, 0.7, 0.9])
+        axs.contour(xcenters, ycenters, np.transpose(hist2d), levels=contour_levels, colors='black', linewidths=1.2, zorder=3)
+        axs.plot([], [], color='black', linewidth=1.2, label='Quiescent density contours')
+
+    axs.plot(inst_x, inst_anis_ion_cyc, linestyle='--', linewidth=2, zorder=5, color='black', label='Ion Cyclotron Instability')
+    axs.plot(inst_x, inst_anis_par_firehose, linestyle='--', linewidth=2, zorder=5, color='brown', label='Parallel Firehose')
+
+    axs.set_ylabel('Temperature Anisotropy ($\\mathcal{R}$)',fontsize=32)
+    axs.set_xlabel('Plasma Beta Parallel ($\\beta_{\\parallel p}$)',fontsize=32)
+    axs.tick_params(axis='both', which='major', labelsize=28, width=3, length=7)
+    axs.tick_params(axis='both', which='minor', size=6)
+    axs.set_xlim(0.002,30)
+    axs.set_ylim(0.08,12)
+    axs.set_xscale('log')
+    axs.set_yscale('log')
+    axs.grid()
+    axs.legend(fontsize=14, loc='upper right', markerscale=5)
+    fig.suptitle('All Data by Radial Distance, Encounters '+str(enc[0])+' - '+str(enc[-1]),fontsize=30)
+
+    cax = fig.add_subplot(gs[1])
+    cb = plt.colorbar(sct, cax=cax)
+    cb.set_label('Radial Distance ($R_{\\odot}$)', fontsize=24)
+    for t in cb.ax.get_yticklabels():
+        t.set_fontsize(22)
+    plt.subplots_adjust(wspace=0.02)
+
+    if save_path is not None:
+        plt.savefig(save_path, dpi=150, bbox_inches='tight')
+    else:
+        plt.show()
+
+
 def brazil_analysis(span_cut=True, bin_num=28): #made a seperate plotting routine to make analysis of the brazil plots easier without needing to change the larger brazil script
 
     fp = findpeaks()
