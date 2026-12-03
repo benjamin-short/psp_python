@@ -448,6 +448,21 @@ def _concat(recs):
     return a[:, 0], a[:, 1], a[:, 2]
 
 
+def _focus(model):
+    """(lon, lat) the camera looks at: the PSP footpoints, else model['focus']."""
+    pts = [(r['lon'], r['lat']) for r in model['psp']] or list(model.get('focus') or [])
+    if not pts:
+        return 0.0, 0.0
+    lon = np.degrees(np.arctan2(np.mean(np.sin(np.radians([p[0] for p in pts]))),
+                                np.mean(np.cos(np.radians([p[0] for p in pts])))))
+    return float(lon), float(np.mean([p[1] for p in pts]))
+
+
+def _track_xyz(tr, radius=1.006):
+    """Surface polyline (N, 3) of a predicted-footpoint track."""
+    return np.column_stack(_sphere_point(np.asarray(tr['lon']), np.asarray(tr['lat']), radius))
+
+
 def _topology_text(r):
     return 'closed' if not r['open'] else ('open, outward (+)' if r['pol'] > 0 else 'open, inward (\u2212)')
 
@@ -458,7 +473,7 @@ def _subtitle(enc, model, tex):
         pys.time_string(t0)[:10], pys.time_string(t1)[:10], model['rss'], tex['label'])
 
 
-def render_html(enc, model, tex_key='aia', out_html=None):
+def render_html(enc, model, tex_key='aia', out_html=None, title=None, subtitle=None):
     import plotly.graph_objects as go
     tex = model['textures'][tex_key]
 
@@ -530,19 +545,35 @@ def render_html(enc, model, tex_key='aia', out_html=None):
             name='PSP footpoints (daily)',
             marker=dict(size=4, color='#ffffff', line=dict(color='#05070d', width=1))))
 
-    if psp:
-        ml = np.degrees(np.arctan2(np.mean([np.sin(np.radians(r['lon'])) for r in psp]),
-                                   np.mean([np.cos(np.radians(r['lon'])) for r in psp])))
-        mb = float(np.mean([r['lat'] for r in psp]))
-    else:
-        ml, mb = 0.0, 0.0
+    # Predicted spacecraft connections (mapping module): field lines + footpoint tracks
+    for con in model.get('connections', []):
+        gx, gy, gz = _concat(con['lines'])
+        fig.add_trace(go.Scatter3d(x=gx, y=gy, z=gz, mode='lines', hoverinfo='skip',
+                                   line=dict(color=con['color'], width=4), name=con['name'],
+                                   legendgroup='sc', showlegend=bool(con['lines']),
+                                   legendgrouptitle=dict(text='Predicted connection')))
+    for tr in model.get('tracks', []):
+        xyz = _track_xyz(tr)
+        fig.add_trace(go.Scatter3d(
+            x=xyz[:, 0], y=xyz[:, 1], z=xyz[:, 2], mode='lines+markers', hovertext=tr['hover'],
+            hoverinfo='text', name=tr['name'], legendgroup='tracks',
+            legendgrouptitle=dict(text='Predicted footpoints'),
+            line=dict(color=tr['color'], width=5),
+            marker=dict(size=3.5, color=tr['color'], line=dict(color='#05070d', width=0.5))))
+        fig.add_trace(go.Scatter3d(
+            x=xyz[:1, 0], y=xyz[:1, 1], z=xyz[:1, 2], mode='markers', hoverinfo='skip',
+            legendgroup='tracks', showlegend=False,
+            marker=dict(size=7, color=tr['color'], symbol='diamond', line=dict(color='#ffffff', width=1.5))))
+
+    ml, mb = _focus(model)
     ex, ey, ez = _sphere_point(ml, mb + 8.0, 1.0)
 
     lim = model['rss'] + 0.1
     ax = dict(visible=False, showbackground=False, range=[-lim, lim])
     fig.update_layout(
-        title=dict(text='<b>Encounter %d \u2014 PFSS Model</b><br>'
-                        '<span style="font-size:13px;color:#c8c8c8">%s</span>' % (enc, _subtitle(enc, model, tex)),
+        title=dict(text='<b>%s</b><br><span style="font-size:13px;color:#c8c8c8">%s</span>' % (
+                       title or 'Encounter %d \u2014 PFSS Model' % enc,
+                       subtitle or _subtitle(enc, model, tex)),
                    x=0.5, xanchor='center', font=dict(color='#f2f2f2', size=22)),
         paper_bgcolor='#05070d', font=dict(color='#e8e8e8'),
         margin=dict(l=0, r=0, t=90, b=0),
@@ -560,11 +591,12 @@ def render_html(enc, model, tex_key='aia', out_html=None):
 # Static PNGs
 # ---------------------------------------------------------------------------
 
-def save_pngs(enc, model, out_dir, tex_key='aia'):
+def save_pngs(enc, model, out_dir, tex_key='aia', title=None, subtitle=None, stem=None):
     """Static views: north pole, south pole, and three equatorial sides."""
     import matplotlib
     matplotlib.use('Agg')
     import matplotlib.pyplot as plt
+    from matplotlib.lines import Line2D
     from matplotlib.patches import Patch
     from mpl_toolkits.mplot3d.art3d import Line3DCollection
 
@@ -575,14 +607,13 @@ def save_pngs(enc, model, out_dir, tex_key='aia'):
     nrm = np.stack([x, y, z], axis=-1)
 
     psp = model['psp']
-    ml = (np.degrees(np.arctan2(np.mean([np.sin(np.radians(r['lon'])) for r in psp]),
-                                np.mean([np.cos(np.radians(r['lon'])) for r in psp])))
-          if psp else 0.0)
+    ml, _ = _focus(model)
     views = [('north_pole', ml, 90.0), ('south_pole', ml, -90.0),
              ('side_1', ml, 12.0), ('side_2', ml + 120.0, 12.0), ('side_3', ml + 240.0, 12.0)]
 
-    sub = _subtitle(enc, model, tex)
+    sub = subtitle or _subtitle(enc, model, tex)
     legend = legend_entries(tex)
+    stem = stem or 'Enc_%d' % enc
     lim = model['rss'] + 0.1
     os.makedirs(out_dir, exist_ok=True)
     saved = []
@@ -620,19 +651,46 @@ def save_pngs(enc, model, out_dir, tex_key='aia'):
         draw([r for r in psp if not r['open']], g['c'], 8, 3.0)
         draw([r for r in psp if r['open'] and r['pol'] > 0], g['p'], 9, 3.4)
         draw([r for r in psp if r['open'] and r['pol'] < 0], g['n'], 9, 3.4)
+        # Predicted spacecraft connections (mapping module)
+        for con in model.get('connections', []):
+            runs = [run for ln in con['lines'] for run in _visible_runs(ln['xyz'], cam)]
+            if runs:
+                ax.add_collection3d(Line3DCollection(runs, colors=con['color'], linewidths=2.2,
+                                                     alpha=0.9), autolim=False)
+        for tr in model.get('tracks', []):
+            xyz = _track_xyz(tr)
+            for run in _visible_runs(xyz, cam):
+                ax.plot(run[:, 0], run[:, 1], run[:, 2], color='#05070d', linewidth=5.5)
+                ax.plot(run[:, 0], run[:, 1], run[:, 2], color=tr['color'], linewidth=3.0)
+            vis = (xyz @ cam) > 0
+            if vis.any():
+                ax.scatter(xyz[vis, 0], xyz[vis, 1], xyz[vis, 2], s=16, c=tr['color'],
+                           edgecolors='#05070d', linewidths=0.5, depthshade=False)
+            if vis[0]:
+                ax.scatter(xyz[:1, 0], xyz[:1, 1], xyz[:1, 2], s=70, c=tr['color'], marker='D',
+                           edgecolors='#ffffff', linewidths=1.2, depthshade=False)
         for r in psp:                                  # footpoint markers (front side only)
             p = r['xyz'][0]
             if p @ cam > 0:
                 ax.scatter([p[0]], [p[1]], [p[2]], s=22, c='#ffffff',
                            edgecolors='#05070d', linewidths=0.6, depthshade=False)
 
-        fig.text(0.5, 0.965, 'Encounter %d \u2014 PFSS Model' % enc, ha='center',
+        fig.text(0.5, 0.965, title or 'Encounter %d \u2014 PFSS Model' % enc, ha='center',
                  fontsize=22, fontweight='bold', color='#f2f2f2')
         fig.text(0.5, 0.935, sub, ha='center', fontsize=11.5, color='#c8c8c8')
         fig.text(0.015, 0.012,
                  'red = open, outward (+)    blue = open, inward (\u2212)    white = closed',
                  fontsize=10, color='#9aa3b2',
                  bbox=dict(facecolor='#05070d', edgecolor='none', alpha=0.85, pad=4))
+        tr_handles = [Line2D([0], [0], color=t['color'], lw=3, marker='D', ms=6, label=t['name'])
+                      for t in model.get('tracks', [])]
+        if tr_handles:
+            leg2 = fig.legend(handles=tr_handles, loc='lower left', bbox_to_anchor=(0.01, 0.055),
+                              fontsize=10, title='Predicted footpoints (\u25c6 = start)', title_fontsize=10.5,
+                              facecolor='#05070d', edgecolor='#3a3f4b', framealpha=0.92)
+            leg2.get_title().set_color('#e8e8e8')
+            for t in leg2.get_texts():
+                t.set_color('#e8e8e8')
         if legend:
             leg = fig.legend(handles=[Patch(facecolor=c, edgecolor='#e8e8e8', linewidth=0.6, label=n)
                                       for n, c in legend],
@@ -642,7 +700,7 @@ def save_pngs(enc, model, out_dir, tex_key='aia'):
             leg.get_title().set_color('#e8e8e8')
             for t in leg.get_texts():
                 t.set_color('#e8e8e8')
-        out_path = os.path.join(out_dir, 'Enc_%d_%s%s.png' % (enc, tex['prefix'], name))
+        out_path = os.path.join(out_dir, '%s_%s%s.png' % (stem, tex['prefix'], name))
         fig.savefig(out_path, dpi=170, facecolor='#05070d')
         plt.close(fig)
         saved.append(out_path)
