@@ -15,14 +15,11 @@ representative image per encounter (the perihelion day if available),
 reprojected to an all-sky Carrington equirectangular map.
 """
 import os
-import glob
-import re
-from datetime import date
 
 import numpy as np
 import pyspedas as pys
 
-from .config import output_path, get_spedas_data_dir
+from .config import output_path
 import importlib
 
 ap = importlib.import_module('psp_waves.auto_plot')
@@ -244,8 +241,8 @@ def trace_encounter_lines(fps, pr_utils=None, max_lines=None):
         for k in range(len(coords)):
             c = coords[k]
             r_rs = c.radius.to_value('m') / (RS_KM * 1e3)  # meters -> Rs
-            # Compress the corona's radial extent so the globe fills the
-            # frame better while keeping the loop shapes.
+            # CORONA_SCALE = 1.0 keeps the physical radial extent; a smaller
+            # value compresses the corona's display radius for a bigger globe.
             r_display = 1.0 + (r_rs - 1.0) * CORONA_SCALE
             lon = c.lon.to_value('deg')
             lat = c.lat.to_value('deg')
@@ -307,7 +304,10 @@ def render_pretty_pfss(enc, fps=None, lines=None, texture_data=None, sampler=Non
     tex = flat_tex.reshape(lon_grid.shape)
     # Replace NaN (unobserved) with a very dark value.
     with np.errstate(invalid='ignore'):
-        tex_plot = np.where(np.isfinite(tex), tex, np.nanmin(tex) * 0.05)
+        if np.any(np.isfinite(tex)):
+            tex_plot = np.where(np.isfinite(tex), tex, np.nanmin(tex) * 0.05)
+        else:
+            tex_plot = np.full(tex.shape, 1e-2)
 
     # Normalize texture to [0, 1] for coloring (log scale for contrast)
     with np.errstate(invalid='ignore'):
@@ -409,7 +409,7 @@ def render_pretty_pfss(enc, fps=None, lines=None, texture_data=None, sampler=Non
 # ---------------------------------------------------------------------------
 
 def save_static_pngs(enc, fps=None, lines=None, sampler=None, tex_norm=None,
-                    out_dir=None, prefix='Enc_%d' % 0):
+                    out_dir=None):
     """Save static 3D PNGs: a north-south view and three sides of the Sun."""
     import matplotlib
     matplotlib.use('Agg')
@@ -429,7 +429,10 @@ def save_static_pngs(enc, fps=None, lines=None, sampler=None, tex_norm=None,
     tex = np.array(flat).reshape(lon_grid.shape)
     with np.errstate(invalid='ignore'):
         log_tex = np.log10(np.maximum(tex, 1e-3))
-    tex_norm = (log_tex - np.nanmin(log_tex)) / (np.nanmax(log_tex) - np.nanmin(log_tex) + 1e-12)
+        if np.any(np.isfinite(log_tex)):
+            tex_norm = (log_tex - np.nanmin(log_tex)) / (np.nanmax(log_tex) - np.nanmin(log_tex) + 1e-12)
+        else:
+            tex_norm = np.zeros(tex.shape)
     tex_norm = np.nan_to_num(tex_norm, nan=0.0)
 
     # Face the camera at the encounter's mean footpoint direction (slightly
