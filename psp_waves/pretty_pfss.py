@@ -36,7 +36,7 @@ from .config import output_path, get_spedas_data_dir
 ap = importlib.import_module('psp_waves.auto_plot')
 
 RS_M = 6.957e8               # solar radius in metres (sunpy/pfss value)
-PRETTY_RSS = 2.5             # PFSS source-surface radius (R_sun)
+PRETTY_RSS = ap.PFSS_RSS     # PFSS source-surface radius (R_sun); 2.5, shared with auto_plot
 
 SEED_STEP_DEG = 3.0          # seed spacing (equal-area) of the global grid
 MAX_OPEN_LINES = 350         # cap on drawn open lines (random subsample)
@@ -363,6 +363,78 @@ def _colors(rec):
 
 
 # ---------------------------------------------------------------------------
+# Textures: continuous (AIA 193 synoptic) or categorical (SUVI thematic mosaic)
+# ---------------------------------------------------------------------------
+
+def aia_texture(cr):
+    return {'kind': 'continuous', 'data': load_synoptic(cr), 'res': SYN_RES,
+            'label': 'AIA 193 \u00c5 synoptic CR %d' % cr, 'prefix': '', 'name': 'AIA 193'}
+
+
+def suvi_texture(cr):
+    ss = importlib.import_module('psp_waves.suvi_synoptic')
+    m = ss.thematic_mosaic(cr)
+    return {'kind': 'categorical', 'data': m['index'], 'res': m['res'], 'palette': ss.PALETTE,
+            'label': 'SUVI thematic map (%s) CR %d' % (m['sats'], cr), 'prefix': 'suvi_',
+            'name': 'SUVI thematic', 'coverage': m['coverage']}
+
+
+TEXTURE_BUILDERS = {'aia': aia_texture, 'suvi': suvi_texture}
+
+
+def _palette_rgb(tex):
+    import matplotlib.colors as mcolors
+    return np.array([mcolors.to_rgb(c) for _, c in tex['palette']])
+
+
+def class_at(tex, lon, lat):
+    """Nearest palette index of a categorical texture at (lon, lat) in degrees."""
+    arr, res = tex['data'], tex['res']
+    j = np.clip(np.floor((np.asarray(lon, dtype=float) % 360.0) / res).astype(int), 0, arr.shape[1] - 1)
+    i = np.clip(np.floor((np.asarray(lat, dtype=float) + 90.0) / res).astype(int), 0, arr.shape[0] - 1)
+    return arr[i, j]
+
+
+def texture_rgba(tex, lon_g, lat_g, mesh_res):
+    """RGBA colours of the texture at mesh vertices (for matplotlib)."""
+    if tex['kind'] == 'continuous':
+        return _texture_cmap()(texture_on_grid(tex['data'], lon_g, lat_g, mesh_res))
+    idx = class_at(tex, lon_g, lat_g)
+    rgba = np.ones(idx.shape + (4,))
+    rgba[..., :3] = _palette_rgb(tex)[idx]
+    return rgba
+
+
+def legend_entries(tex, min_fraction=0.0005):
+    """(name, colour) of the classes actually present in a categorical texture."""
+    if tex['kind'] != 'categorical':
+        return []
+    counts = np.bincount(tex['data'].ravel(), minlength=len(tex['palette']))
+    frac = counts / counts.sum()
+    return [(n, c) for (n, c), f in zip(tex['palette'], frac) if f >= min_fraction]
+
+
+def nearest_structure_deg(tex, lon, lat, class_name, stride=2):
+    """Great-circle distance (deg) from (lon, lat) to the nearest pixel of a class.
+
+    Returns NaN when the class is absent from the (categorical) texture.
+    """
+    names = [n for n, _ in tex['palette']]
+    k = names.index(class_name)
+    ii, jj = np.nonzero(tex['data'][::stride, ::stride] == k)
+    if ii.size == 0:
+        return np.nan
+    plat = np.radians(-90.0 + (ii * stride + 0.5) * tex['res'])
+    plon = np.radians((jj * stride + 0.5) * tex['res'])
+    la, lo = np.radians(lat), np.radians(lon)
+    c = np.sin(la) * np.sin(plat) + np.cos(la) * np.cos(plat) * np.cos(lo - plon)
+    return float(np.degrees(np.arccos(np.clip(c.max(), -1.0, 1.0))))
+
+
+STRUCTURES = ('Coronal hole', 'Bright region')
+
+
+# ---------------------------------------------------------------------------
 # Interactive plotly figure
 # ---------------------------------------------------------------------------
 
@@ -378,51 +450,86 @@ def _concat(recs):
     return a[:, 0], a[:, 1], a[:, 2]
 
 
-def render_html(enc, model, out_html=None, subtitle_extra=''):
-    import plotly.graph_objects as go
-    cmap = _texture_cmap()
+def _topology_text(r):
+    return 'closed' if not r['open'] else ('open, outward (+)' if r['pol'] > 0 else 'open, inward (\u2212)')
 
-    res = 1.0
+
+def _subtitle(enc, model, tex):
+    t0, t1 = _encounter_dates(enc)
+    return '%s \u2192 %s  \u00b7  PFSS source surface %.1f R\u2609  \u00b7  %s' % (
+        pys.time_string(t0)[:10], pys.time_string(t1)[:10], model['rss'], tex['label'])
+
+
+def render_html(enc, model, tex_key='aia', out_html=None):
+    import plotly.graph_objects as go
+    tex = model['textures'][tex_key]
+
+    categorical = tex['kind'] == 'categorical'
+    res = 0.5 if categorical else 1.0
     x, y, z, lon_g, lat_g = _grid_sphere(res)
-    tex = texture_on_grid(model['texture'], lon_g, lat_g, res)
-    colorscale = [[v, '#%02x%02x%02x' % tuple(int(255 * c) for c in cmap(v)[:3])]
-                  for v in np.linspace(0, 1, 32)]
+    if categorical:
+        n = len(tex['palette'])
+        surfacecolor = class_at(tex, lon_g, lat_g).astype(np.float32)
+        colorscale = []
+        for i, (_, c) in enumerate(tex['palette']):          # stepped (discrete) scale
+            colorscale += [[i / n, c], [(i + 1) / n, c]]
+        cmin, cmax = -0.5, n - 0.5
+        x, y, z = x.astype(np.float32), y.astype(np.float32), z.astype(np.float32)
+    else:
+        cmap = _texture_cmap()
+        surfacecolor = texture_on_grid(tex['data'], lon_g, lat_g, res)
+        colorscale = [[v, '#%02x%02x%02x' % tuple(int(255 * c) for c in cmap(v)[:3])]
+                      for v in np.linspace(0, 1, 32)]
+        cmin, cmax = 0, 1
 
     fig = go.Figure()
     fig.add_trace(go.Surface(
-        x=x, y=y, z=z, surfacecolor=tex, colorscale=colorscale, cmin=0, cmax=1,
+        x=x, y=y, z=z, surfacecolor=surfacecolor, colorscale=colorscale, cmin=cmin, cmax=cmax,
         showscale=False, hoverinfo='skip',
-        lighting=dict(ambient=0.75, diffuse=0.45, specular=0.05, roughness=0.9),
-        name='AIA 193 synoptic'))
+        lighting=dict(ambient=0.8, diffuse=0.4, specular=0.03, roughness=0.9), name=tex['name']))
 
-    def add(recs, colors, glow_w, core_w, name, group, show_legend=True):
+    # Texture legend (categorical maps): one swatch per class present
+    for i, (name, color) in enumerate(legend_entries(tex)):
+        fig.add_trace(go.Scatter3d(
+            x=[None], y=[None], z=[None], mode='markers', name=name, legendgroup='tex',
+            legendgrouptitle=dict(text=tex['name'] + ' classes') if i == 0 else None,
+            marker=dict(size=9, color=color, symbol='square', line=dict(color='#e8e8e8', width=1)),
+            showlegend=True))
+
+    def add(recs, colors, glow_w, core_w, name, group):
         gx, gy, gz = _concat(recs)
         fig.add_trace(go.Scatter3d(x=gx, y=gy, z=gz, mode='lines', hoverinfo='skip',
                                    line=dict(color=colors[0], width=glow_w),
                                    showlegend=False, legendgroup=group))
         fig.add_trace(go.Scatter3d(x=gx, y=gy, z=gz, mode='lines', hoverinfo='skip',
                                    line=dict(color=colors[1], width=core_w),
-                                   name=name, showlegend=show_legend and bool(recs),
-                                   legendgroup=group))
+                                   name=name, showlegend=bool(recs), legendgroup=group,
+                                   legendgrouptitle=dict(text='Field lines') if group == 'c' else None))
 
     opn = model['open']
-    add([r for r in model['closed']], CLOSED, 3, 1.0, 'Closed (no polarity)', 'c')
+    add(model['closed'], CLOSED, 3, 1.0, 'Closed (no polarity)', 'c')
     add([r for r in opn if r['pol'] > 0], OPEN_POS, 7, 2.0, 'Open, outward (+)', 'op')
-    add([r for r in opn if r['pol'] < 0], OPEN_NEG, 7, 2.0, 'Open, inward (-)', 'on')
+    add([r for r in opn if r['pol'] < 0], OPEN_NEG, 7, 2.0, 'Open, inward (\u2212)', 'on')
 
     psp = model['psp']
-    add([r for r in psp if r['open'] and r['pol'] > 0], OPEN_POS, 11, 4.0,
-        'PSP-connected, open (+)', 'pp')
-    add([r for r in psp if r['open'] and r['pol'] < 0], OPEN_NEG, 11, 4.0,
-        'PSP-connected, open (-)', 'pn')
+    add([r for r in psp if r['open'] and r['pol'] > 0], OPEN_POS, 11, 4.0, 'PSP-connected, open (+)', 'pp')
+    add([r for r in psp if r['open'] and r['pol'] < 0], OPEN_NEG, 11, 4.0, 'PSP-connected, open (\u2212)', 'pn')
     add([r for r in psp if not r['open']], CLOSED, 9, 3.0, 'PSP-connected, closed', 'pc')
     if psp:
-        fx = [r['xyz'][0, 0] for r in psp]
-        fy = [r['xyz'][0, 1] for r in psp]
-        fz = [r['xyz'][0, 2] for r in psp]
+        hover = []
+        for r in psp:
+            txt = '%s \u00b7 %s' % (r['day'], _topology_text(r))
+            if categorical:
+                txt += ' \u00b7 footpoint on: %s' % tex['palette'][int(class_at(tex, r['lon'], r['lat']))][0]
+                for st in STRUCTURES:
+                    d = nearest_structure_deg(tex, r['lon'], r['lat'], st)
+                    if np.isfinite(d):
+                        txt += ' \u00b7 %.1f\u00b0 to nearest %s' % (d, st.lower())
+            hover.append(txt)
         fig.add_trace(go.Scatter3d(
-            x=fx, y=fy, z=fz, mode='markers', hovertext=[r['day'] for r in psp],
-            hoverinfo='text', name='PSP footpoints (daily)',
+            x=[r['xyz'][0, 0] for r in psp], y=[r['xyz'][0, 1] for r in psp],
+            z=[r['xyz'][0, 2] for r in psp], mode='markers', hovertext=hover, hoverinfo='text',
+            name='PSP footpoints (daily)',
             marker=dict(size=4, color='#ffffff', line=dict(color='#05070d', width=1))))
 
     if psp:
@@ -433,14 +540,11 @@ def render_html(enc, model, out_html=None, subtitle_extra=''):
         ml, mb = 0.0, 0.0
     ex, ey, ez = _sphere_point(ml, mb + 8.0, 1.0)
 
-    t0, t1 = _encounter_dates(enc)
-    sub = '%s \u2192 %s  \u00b7  PFSS source surface %.1f R\u2609%s' % (
-        pys.time_string(t0)[:10], pys.time_string(t1)[:10], model['rss'], subtitle_extra)
     lim = model['rss'] + 0.1
     ax = dict(visible=False, showbackground=False, range=[-lim, lim])
     fig.update_layout(
         title=dict(text='<b>Encounter %d \u2014 PFSS Model</b><br>'
-                        '<span style="font-size:13px;color:#c8c8c8">%s</span>' % (enc, sub),
+                        '<span style="font-size:13px;color:#c8c8c8">%s</span>' % (enc, _subtitle(enc, model, tex)),
                    x=0.5, xanchor='center', font=dict(color='#f2f2f2', size=22)),
         paper_bgcolor='#05070d', font=dict(color='#e8e8e8'),
         margin=dict(l=0, r=0, t=90, b=0),
@@ -448,7 +552,7 @@ def render_html(enc, model, out_html=None, subtitle_extra=''):
                    camera=dict(eye=dict(x=ex * 1.15, y=ey * 1.15, z=ez * 1.15),
                                up=dict(x=0, y=0, z=1))),
         legend=dict(font=dict(color='#e8e8e8', size=12), bgcolor='rgba(5,7,13,0.55)',
-                    bordercolor='#3a3f4b', borderwidth=1))
+                    bordercolor='#3a3f4b', borderwidth=1, groupclick='toggleitem'))
     if out_html is not None:
         fig.write_html(out_html, include_plotlyjs='cdn')
     return fig
@@ -458,17 +562,18 @@ def render_html(enc, model, out_html=None, subtitle_extra=''):
 # Static PNGs
 # ---------------------------------------------------------------------------
 
-def save_pngs(enc, model, out_dir, subtitle_extra=''):
+def save_pngs(enc, model, out_dir, tex_key='aia'):
     """Static views: north pole, south pole, and three equatorial sides."""
     import matplotlib
     matplotlib.use('Agg')
     import matplotlib.pyplot as plt
+    from matplotlib.patches import Patch
     from mpl_toolkits.mplot3d.art3d import Line3DCollection
 
-    cmap = _texture_cmap()
+    tex = model['textures'][tex_key]
     res = 0.5
     x, y, z, lon_g, lat_g = _grid_sphere(res)
-    rgba_base = cmap(texture_on_grid(model['texture'], lon_g, lat_g, res))
+    rgba_base = texture_rgba(tex, lon_g, lat_g, res)
     nrm = np.stack([x, y, z], axis=-1)
 
     psp = model['psp']
@@ -478,9 +583,8 @@ def save_pngs(enc, model, out_dir, subtitle_extra=''):
     views = [('north_pole', ml, 90.0), ('south_pole', ml, -90.0),
              ('side_1', ml, 12.0), ('side_2', ml + 120.0, 12.0), ('side_3', ml + 240.0, 12.0)]
 
-    t0, t1 = _encounter_dates(enc)
-    sub = '%s \u2192 %s  \u00b7  PFSS source surface %.1f R\u2609%s' % (
-        pys.time_string(t0)[:10], pys.time_string(t1)[:10], model['rss'], subtitle_extra)
+    sub = _subtitle(enc, model, tex)
+    legend = legend_entries(tex)
     lim = model['rss'] + 0.1
     os.makedirs(out_dir, exist_ok=True)
     saved = []
@@ -502,16 +606,11 @@ def save_pngs(enc, model, out_dir, subtitle_extra=''):
                         linewidth=0, antialiased=False, shade=False)
 
         def draw(recs, colors, glow_w, core_w):
-            glow, core = [], []
-            for r in recs:
-                for run in _visible_runs(r['xyz'], cam):
-                    glow.append(run); core.append(run)
-            if not glow:
+            runs = [run for r in recs for run in _visible_runs(r['xyz'], cam)]
+            if not runs:
                 return
-            ax.add_collection3d(Line3DCollection(glow, colors=colors[0], linewidths=glow_w),
-                                   autolim=False)
-            ax.add_collection3d(Line3DCollection(core, colors=colors[1], linewidths=core_w),
-                                   autolim=False)
+            ax.add_collection3d(Line3DCollection(runs, colors=colors[0], linewidths=glow_w), autolim=False)
+            ax.add_collection3d(Line3DCollection(runs, colors=colors[1], linewidths=core_w), autolim=False)
 
         # matplotlib wants hex/rgba, not css rgba() strings
         g = {'c': ((1, 1, 1, 0.18), '#ffffff'),
@@ -536,18 +635,47 @@ def save_pngs(enc, model, out_dir, subtitle_extra=''):
                  'red = open, outward (+)    blue = open, inward (\u2212)    white = closed',
                  fontsize=10, color='#9aa3b2',
                  bbox=dict(facecolor='#05070d', edgecolor='none', alpha=0.85, pad=4))
-        out_path = os.path.join(out_dir, 'Enc_%d_%s.png' % (enc, name))
+        if legend:
+            leg = fig.legend(handles=[Patch(facecolor=c, edgecolor='#e8e8e8', linewidth=0.6, label=n)
+                                      for n, c in legend],
+                             loc='lower right', bbox_to_anchor=(0.99, 0.035), fontsize=10,
+                             title=tex['name'] + ' classes', title_fontsize=10.5,
+                             facecolor='#05070d', edgecolor='#3a3f4b', framealpha=0.92)
+            leg.get_title().set_color('#e8e8e8')
+            for t in leg.get_texts():
+                t.set_color('#e8e8e8')
+        out_path = os.path.join(out_dir, 'Enc_%d_%s%s.png' % (enc, tex['prefix'], name))
         fig.savefig(out_path, dpi=170, facecolor='#05070d')
         plt.close(fig)
         saved.append(out_path)
     return saved
 
 
+def save_footpoint_table(enc, model, out_dir, tex_key='suvi'):
+    """CSV of each PSP-connected footpoint: topology, the class under it, and the
+    angular distance to the nearest coronal hole / bright region."""
+    import csv
+    tex = model['textures'][tex_key]
+    path = os.path.join(out_dir, 'Enc_%d_%sfootpoints.csv' % (enc, tex['prefix']))
+    with open(path, 'w', newline='') as f:
+        w = csv.writer(f)
+        w.writerow(['day', 'carrington_lon_deg', 'carrington_lat_deg', 'topology', 'polarity',
+                    tex['name'] + '_class'] + ['deg_to_nearest_' + s.lower().replace(' ', '_')
+                                               for s in STRUCTURES])
+        for r in model['psp']:
+            cls = tex['palette'][int(class_at(tex, r['lon'], r['lat']))][0]
+            dists = ['%.1f' % d if np.isfinite(d) else ''
+                     for d in (nearest_structure_deg(tex, r['lon'], r['lat'], st) for st in STRUCTURES)]
+            w.writerow([r['day'], '%.2f' % r['lon'], '%.2f' % r['lat'],
+                        'open' if r['open'] else 'closed', r['pol'], cls] + dists)
+    return path
+
+
 # ---------------------------------------------------------------------------
 # Orchestration
 # ---------------------------------------------------------------------------
 
-def build_model(enc, rss=PRETTY_RSS, max_psp_lines=None, verbose=True):
+def build_model(enc, rss=PRETTY_RSS, max_psp_lines=None, textures=('aia',), verbose=True):
     """Assemble everything needed to render an encounter."""
     pr_utils = ap._import_psp_regions()
     fps = load_encounter_footpoints(enc)
@@ -560,7 +688,16 @@ def build_model(enc, rss=PRETTY_RSS, max_psp_lines=None, verbose=True):
         print('Encounter %d: %d footpoints, perihelion %s (CR %d)'
               % (enc, len(fps['times']), pys.time_string(t_peri)[:16], cr))
 
-    texture = load_synoptic(cr)
+    tex_built, tex_errors = {}, {}
+    for key in textures:
+        try:
+            tex_built[key] = TEXTURE_BUILDERS[key](cr)
+        except Exception as e:              # noqa: BLE001  (e.g. SUVI archive starts 2021)
+            tex_errors[key] = str(e)
+            if verbose:
+                print('  (%s texture unavailable: %s)' % (key, str(e)[:160]))
+    if not tex_built:
+        raise RuntimeError('No texture could be built for encounter %d: %s' % (enc, tex_errors))
 
     hmi = ap._find_hmi_file(t_peri)
     if hmi is None:
@@ -581,30 +718,39 @@ def build_model(enc, rss=PRETTY_RSS, max_psp_lines=None, verbose=True):
                    and np.sign(fps['polarity'][i_by_day[r['day']]]) not in (0, r['pol']))
         if diff:
             print('  note: %d open PSP line(s) have the opposite polarity to the pickle' % diff)
-    return {'texture': texture, 'open': opn, 'closed': cls, 'psp': psp,
-            'rss': rss, 'cr': cr, 'hmi': os.path.basename(hmi)}
+    return {'textures': tex_built, 'texture_errors': tex_errors, 'open': opn, 'closed': cls,
+            'psp': psp, 'rss': rss, 'cr': cr, 'hmi': os.path.basename(hmi)}
 
 
 def pretty_pfss(enc, out_dir=None, pngs=True, html=True, rss=PRETTY_RSS,
-                max_psp_lines=None, verbose=True):
-    """Build the pretty PFSS model for an encounter. Returns the output paths."""
+                max_psp_lines=None, textures=('aia', 'suvi'), verbose=True):
+    """Build the pretty PFSS models for an encounter. Returns the output paths.
+
+    `textures`: 'aia' (AIA 193 synoptic) and/or 'suvi' (SUVI thematic-map
+    mosaic, encounters 8+). Each gets its own HTML + PNG set; the field-line
+    model is computed once and shared.
+    """
     if out_dir is None:
         out_dir = os.path.join(output_path(), 'PFSS Models', 'Enc_%d' % enc)
     os.makedirs(out_dir, exist_ok=True)
-    model = build_model(enc, rss=rss, max_psp_lines=max_psp_lines, verbose=verbose)
-    extra = '  \u00b7  AIA 193 \u00c5 synoptic CR %d' % model['cr']
-    outputs = {'dir': out_dir, 'html': None, 'pngs': []}
-    if html:
-        p = os.path.join(out_dir, 'Enc_%d_pretty_model.html' % enc)
-        render_html(enc, model, out_html=p, subtitle_extra=extra)
-        outputs['html'] = p
-        if verbose:
-            print('  saved HTML: %s' % p)
-    if pngs:
-        outputs['pngs'] = save_pngs(enc, model, out_dir, subtitle_extra=extra)
-        if verbose:
-            for p in outputs['pngs']:
-                print('  saved PNG: %s' % p)
+    model = build_model(enc, rss=rss, max_psp_lines=max_psp_lines, textures=textures, verbose=verbose)
+    outputs = {'dir': out_dir, 'html': {}, 'pngs': {}, 'tables': {}, 'skipped': model['texture_errors']}
+    for key, tex in model['textures'].items():
+        if html:
+            p = os.path.join(out_dir, 'Enc_%d_%smodel.html' % (enc, tex['prefix'] or 'pretty_'))
+            render_html(enc, model, key, out_html=p)
+            outputs['html'][key] = p
+            if verbose:
+                print('  saved HTML: %s' % p)
+        if pngs:
+            outputs['pngs'][key] = save_pngs(enc, model, out_dir, key)
+            if verbose:
+                for p in outputs['pngs'][key]:
+                    print('  saved PNG: %s' % p)
+        if tex['kind'] == 'categorical':
+            outputs['tables'][key] = save_footpoint_table(enc, model, out_dir, key)
+            if verbose:
+                print('  saved table: %s' % outputs['tables'][key])
     return outputs
 
 
@@ -614,11 +760,12 @@ def _main():
     parser.add_argument('enc', type=int, nargs='+', help='Encounter number(s)')
     parser.add_argument('--out', default=None, help='Output directory (default ~/Desktop/PFSS Models/Enc_N)')
     parser.add_argument('--rss', type=float, default=PRETTY_RSS, help='Source-surface radius (R_sun)')
+    parser.add_argument('--textures', nargs='+', default=['aia', 'suvi'], choices=sorted(TEXTURE_BUILDERS))
     parser.add_argument('--no-html', action='store_true')
     parser.add_argument('--no-pngs', action='store_true')
     args = parser.parse_args()
     for enc in args.enc:
-        pretty_pfss(enc, out_dir=args.out, rss=args.rss,
+        pretty_pfss(enc, out_dir=args.out, rss=args.rss, textures=tuple(args.textures),
                     html=not args.no_html, pngs=not args.no_pngs)
 
 

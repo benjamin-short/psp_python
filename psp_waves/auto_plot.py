@@ -37,7 +37,7 @@ MU0 = 4 * np.pi * 1e-7    # mu_0 in T^2 m / J
 EV_TO_J = 1.60218e-19     # eV -> J
 
 AIA_WAVEN = 193            # SDO AIA wavelength (Angstrom)
-PFSS_RSS = 3.1             # source-surface radius in Rs
+PFSS_RSS = 2.5             # source-surface radius in Rs (footpoint pickles were built at 3.1)
 PFSS_N_RHO = 35
 PY_ENV_KEYS = ['PSP_FIELDS_ID', 'PSP_FIELDS_PW', 'PSP_SWEAP_ID_BERK',
                'PSP_SWEAP_PW_BERK', 'JSOC_EMAIL']
