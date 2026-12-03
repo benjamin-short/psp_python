@@ -556,13 +556,16 @@ _PFSS_CACHE = {}
 _PFSS_CACHE_MAX = 2
 
 
-def _solve_pfss(hmi_file, pr_utils):
+def _solve_pfss(hmi_file, pr_utils, rss=None):
     """Solve PFSS on an HMI synoptic. Returns (pfss_out, pfss_map).
 
-    Cached by file path since a full PFSS solve is expensive.
+    `rss` is the source-surface radius in R_sun (default PFSS_RSS). Cached by
+    (file path, rss) since a full PFSS solve is expensive.
     """
-    if hmi_file in _PFSS_CACHE:
-        return _PFSS_CACHE[hmi_file]
+    rss = PFSS_RSS if rss is None else float(rss)
+    cache_key = (hmi_file, rss)
+    if cache_key in _PFSS_CACHE:
+        return _PFSS_CACHE[cache_key]
     import sunpy
     import sunpy.map as sunpy_map
     from astropy.io import fits as fits_mod
@@ -573,14 +576,14 @@ def _solve_pfss(hmi_file, pr_utils):
     new_header = pr_utils.fix_hmi_meta(hmi_header)
     pfss_map = sunpy_map.Map(hmi_data, new_header)
     pfss_map.meta['rsun'] = sunpy.sun.constants.radius.value
-    pfss_in = pfss.Input(pfss_map, PFSS_N_RHO, PFSS_RSS)
+    pfss_in = pfss.Input(pfss_map, PFSS_N_RHO, rss)
     pfss_out = pfss.pfss(pfss_in)
     if len(_PFSS_CACHE) >= _PFSS_CACHE_MAX:
         # Evict the oldest entry (FIFO) — the cache holds one PFSS solve per
         # HMI file (i.e. per day); keeping the two most recent is enough.
         oldest = next(iter(_PFSS_CACHE))
         del _PFSS_CACHE[oldest]
-    _PFSS_CACHE[hmi_file] = (pfss_out, pfss_map)
+    _PFSS_CACHE[cache_key] = (pfss_out, pfss_map)
     return pfss_out, pfss_map
 
 

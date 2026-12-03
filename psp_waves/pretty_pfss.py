@@ -3,43 +3,59 @@
 """
 Pretty PFSS models for each PSP encounter.
 
-One figure per encounter: a 3D globe with the AIA 193 A image wrapped on it
-and the encounter's PFSS field lines drawn atop, colored blue/red by
-polarity (dark background, glowing lines, clean typography). Saved as an
-interactive HTML (plotly) plus static PNGs (matplotlib 3D) from a
-north-south view and three sides of the Sun.
+One figure per encounter: a 3D globe textured with the STEREO-SSC AIA 193 A
+Carrington synoptic map (for the rotation containing perihelion) with the PFSS
+(source surface 2.5 R_sun) field lines drawn on top.
 
-One footpoint per day in the encounter is traced (using the cached PFSS
-solves from psp_waves.auto_plot). The AIA texture is a single
-representative image per encounter (the perihelion day if available),
-reprojected to an all-sky Carrington equirectangular map.
+Line conventions (these follow the PFSS topology, not the footpoint pickles):
+  * OPEN field lines reach the source surface and carry a polarity:
+    red = outward (+), blue = inward (-)
+  * CLOSED field lines have no polarity and are drawn white
+The global structure is traced from a seed grid on the perihelion-day PFSS
+solve. The PSP-connected footpoints (one per calendar day, from the existing
+footpoint pickles) are traced from each day's own solve and drawn thicker with
+a marker at the footpoint.
+
+Outputs: an interactive plotly HTML plus static PNGs (north pole, south pole
+and three equatorial sides of the Sun).
+
+Geometry convention: right-handed, +z = solar north, Carrington longitude
+increases from +x toward +y (counter-clockwise seen from the north pole).
 """
+import gzip
+import importlib
 import os
+import shutil
+import urllib.request
 
 import numpy as np
 import pyspedas as pys
 
-from .config import output_path
-import importlib
+from .config import output_path, get_spedas_data_dir
 
 ap = importlib.import_module('psp_waves.auto_plot')
 
-RS_KM = 6.957e5  # solar radius in km
+RS_M = 6.957e8               # solar radius in metres (sunpy/pfss value)
+PRETTY_RSS = 2.5             # PFSS source-surface radius (R_sun)
 
-GLOBE_RES = 5.0          # degrees per grid cell for the globe mesh
-TRACE_MAX_POINTS = 300   # cap on traced-line points per line
-LINE_RADIUS_CLIP = 2.2   # clip lines beyond this radius (Rs) — corona
-CORONA_SCALE = 1.0       # compress the corona's display radius (1.0 = physical)
+SEED_STEP_DEG = 3.0          # seed spacing (equal-area) of the global grid
+MAX_OPEN_LINES = 350         # cap on drawn open lines (random subsample)
+MAX_CLOSED_LINES = 200       # cap on drawn closed (white) lines
+LINE_POINTS = 72             # points per resampled line
+SURFACE_TOL = 0.06           # R_sun: how close to r=1 / r=rss counts as 'on' the surface
+
+SYN_URL = ('https://stereo-ssc.nascom.nasa.gov/data/ins_data/secchi/carrmaps/'
+           'aia/cm/fits/cmAIA193cr%04dC0.fts.gz')
+SYN_RES = 0.125              # degrees per pixel of the SSC synoptic maps
+
+OPEN_POS = ('rgba(255,90,90,0.28)', '#ff3b3b')      # outward  (glow, core)
+OPEN_NEG = ('rgba(90,160,255,0.28)', '#3b82ff')     # inward   (glow, core)
+CLOSED = ('rgba(255,255,255,0.18)', '#ffffff')
 
 
 # ---------------------------------------------------------------------------
-# Footpoint / data loading
+# Footpoints / encounter timing
 # ---------------------------------------------------------------------------
-
-def load_encounter_footpoints(enc):
-    """Return the footpoint arrays for an encounter (from the shared reader)."""
-    return ap._read_footpoints(enc)
-
 
 def _encounter_dates(enc):
     """(t0, t1) unix floats for the encounter's date range."""
@@ -47,535 +63,548 @@ def _encounter_dates(enc):
     return t0, t1
 
 
-def pick_aia_image(enc, fps=None):
-    """Pick the AIA 193 A image to use as the globe texture.
+def load_encounter_footpoints(enc):
+    """Footpoint arrays for an encounter, restricted to the encounter's dates.
 
-    Uses the image nearest to the PSP perihelion day (the encounter's most
-    significant moment); falls back to the nearest image to the encounter
-    middle.
+    Some footpoint files span several encounters; rows outside this
+    encounter's date range are dropped so perihelion and the per-day lines
+    belong to this encounter.
     """
+    fps = ap._read_footpoints(enc)
     if fps is None:
-        fps = load_encounter_footpoints(enc)
-    if fps is None or 'times' not in fps:
         return None
-    times = fps['times']
-    # perihelion: the time with the minimum PSP_Rs
+    t0, t1 = _encounter_dates(enc)
+    times = np.asarray(fps['times'], dtype=float)
+    keep = (times >= t0) & (times <= t1)
+    if not keep.any():
+        return None
+    out = {}
+    for k, v in fps.items():
+        v = np.asarray(v)
+        out[k] = v[keep] if (v.ndim == 1 and v.shape[0] == times.shape[0]) else v
+    return out
+
+
+def _day_key(t):
+    return str(pys.time_string(float(t)))[:10]
+
+
+def perihelion_index(fps):
+    """Index of the closest PSP approach (min PSP_Rs) in the footpoint rows."""
     if 'PSP_Rs' in fps:
-        psp_rs = fps['PSP_Rs']
-        # smooth: use the first index of the minimum (first perihelion)
-        idx = int(np.argmin(psp_rs))
-        target = times[idx]
-    else:
-        target = times[len(times) // 2]
-    return ap._find_aia_image(target)
+        rs = np.asarray(fps['PSP_Rs'], dtype=float)
+        if np.isfinite(rs).any():
+            return int(np.nanargmin(rs))
+    return len(fps['times']) // 2
 
 
 # ---------------------------------------------------------------------------
-# Globe texture
+# AIA 193 A synoptic texture (STEREO SSC Carrington maps)
 # ---------------------------------------------------------------------------
 
-def build_globe_texture(aia_path, shape=(180, 360)):
-    """Reproject the AIA image to an all-sky Carrington equirectangular map.
+def carrington_rotation(t):
+    from sunpy.coordinates.sun import carrington_rotation_number
+    return int(np.floor(float(carrington_rotation_number(pys.time_string(float(t))))))
 
-    Returns (data, sampler) where sampler(lon_deg, lat_deg) -> value.
+
+def synoptic_path(cr):
+    """Local path of the SSC AIA 193 synoptic map for a rotation (downloads once)."""
+    cache = os.path.join(get_spedas_data_dir(), 'sunpy', 'AIA_synoptic', '193')
+    os.makedirs(cache, exist_ok=True)
+    path = os.path.join(cache, 'cmAIA193cr%04dC0.fts.gz' % cr)
+    if os.path.isfile(path) and os.path.getsize(path) > 1e6:
+        return path
+    url = SYN_URL % cr
+    tmp = path + '.part'
+    try:
+        with urllib.request.urlopen(url, timeout=120) as resp, open(tmp, 'wb') as f:
+            shutil.copyfileobj(resp, f)
+        gzip.open(tmp).read(10)          # sanity: valid gzip
+        os.replace(tmp, path)
+    except Exception as e:
+        if os.path.isfile(tmp):
+            os.remove(tmp)
+        raise RuntimeError('Could not fetch AIA 193 synoptic map for CR %d (%s): %s'
+                           % (cr, url, e))
+    return path
+
+
+def load_synoptic(cr):
+    """Cleaned AIA 193 synoptic map for a rotation, scaled to [0, 1].
+
+    Array shape (1440, 2880): row 0 = south pole, column j = Carrington
+    longitude (j + 0.5) * 0.125 deg (orientation verified against a
+    Carrington reprojection of a full-disk AIA image).
     """
-    import sunpy.map as sunpy_map
-    from sunpy.map.header_helper import make_heliographic_header
+    from astropy.io import fits
+    data = np.asarray(fits.getdata(synoptic_path(cr)), dtype=float)
+    good = np.isfinite(data) & (data > 0)
+    good &= data > 0.1 * np.median(data[good])        # partial-coverage slivers
+    logd = np.where(good, np.log10(np.where(good, data, 1.0)), np.nan)
 
-    m = sunpy_map.Map(aia_path)
-    obs = m.observer_coordinate
-    header = make_heliographic_header(m.date, obs, shape, frame='carrington')
-    out = m.reproject_to(header)
-    data = np.asarray(out.data, dtype=float)
+    # Drop whole columns that are much darker than their neighbours: the SSC
+    # maps have thin dropout strips (bad central-meridian strips) and the edges
+    # of coverage gaps are partially exposed.
+    band = slice(int(0.25 * logd.shape[0]), int(0.75 * logd.shape[0]))   # |lat| < 45
+    with np.errstate(all='ignore'):
+        col_med = np.nanmedian(logd[band], axis=0)
+    pad = 120
+    ext = np.concatenate([col_med[-pad:], col_med, col_med[:pad]])
+    run = np.array([np.nanmedian(ext[i:i + 2 * pad + 1]) for i in range(col_med.size)])
+    bad_col = ~np.isfinite(col_med) | (col_med < run - 0.12)       # >~25% darker
+    bad_col = np.convolve(bad_col.astype(float), np.ones(5), mode='same') > 0
+    logd[:, bad_col] = np.nan
 
-    def sampler(lon_deg, lat_deg):
-        x = (lon_deg + 179.5) % 360.0
-        y = lat_deg + 89.5
-        ix, iy = int(np.floor(x)), int(np.floor(y))
-        if 0 <= ix < data.shape[1] and 0 <= iy < data.shape[0]:
-            return data[iy, ix]
-        return np.nan
+    # Fill gaps by interpolating along longitude within each row (periodic),
+    # which continues the structure on either side instead of blurring it.
+    ncol = logd.shape[1]
+    xs = np.arange(ncol)
+    filled = logd.copy()
+    for i in range(logd.shape[0]):
+        ok = np.isfinite(logd[i])
+        if ok.sum() >= 2 and not ok.all():
+            filled[i] = np.interp(xs, xs[ok], logd[i, ok], period=ncol)
+    # Rows with no data at all (extreme polar rows): copy the nearest filled row.
+    row_ok = np.isfinite(filled).all(axis=1)
+    if not row_ok.all():
+        idx = np.where(row_ok)[0]
+        for i in np.where(~row_ok)[0]:
+            filled[i] = filled[idx[np.argmin(np.abs(idx - i))]]
+    # Soften the interpolated pixels (only) vertically so the bridge across a
+    # coverage gap reads as a smooth continuation rather than row streaks.
+    from scipy.ndimage import gaussian_filter
+    was_missing = ~np.isfinite(logd)
+    smooth = gaussian_filter(filled, sigma=(12, 3), mode=('nearest', 'wrap'))
+    filled = np.where(was_missing, smooth, filled)
+    lo, hi = np.percentile(filled, [2.0, 99.7])
+    return np.clip((filled - lo) / (hi - lo + 1e-12), 0.0, 1.0)
 
-    return data, sampler
+
+def texture_on_grid(tex, lon_grid, lat_grid, res_deg):
+    """Sample the synoptic texture at mesh vertices (block-mean, then bilinear)."""
+    from scipy.ndimage import map_coordinates
+    f = max(int(round(res_deg / SYN_RES)), 1)
+    r, c = tex.shape
+    coarse = tex[:r // f * f, :c // f * f].reshape(r // f, f, c // f, f).mean(axis=(1, 3))
+    step = SYN_RES * f
+    row = (lat_grid + 90.0) / step - 0.5
+    col = (lon_grid % 360.0) / step - 0.5
+    # longitude wraps; latitude clamps at the poles
+    padded = np.concatenate([coarse[:, -2:], coarse, coarse[:, :2]], axis=1)
+    out = map_coordinates(padded, [np.clip(row, 0, coarse.shape[0] - 1), col + 2],
+                          order=1, mode='nearest')
+    return out
+
+
+def _texture_cmap():
+    import matplotlib
+    import sunpy.visualization.colormaps  # noqa: F401  (registers sdoaia193)
+    return matplotlib.colormaps['sdoaia193']
 
 
 # ---------------------------------------------------------------------------
-# 3D geometry
+# Geometry
 # ---------------------------------------------------------------------------
-
-def _clip_front_hemisphere(coords, azim_deg, elev_deg, margin=0.08):
-    """Keep only the points on the camera-facing hemisphere.
-
-    coords: (N, 3) array in 3D (sun-centered). Returns a (M, 3) array.
-    """
-    if len(coords) == 0:
-        return coords
-    azim = np.radians(azim_deg)
-    elev = np.radians(elev_deg)
-    cam_dir = np.array([np.cos(elev) * np.cos(azim),
-                        np.cos(elev) * np.sin(azim),
-                        np.sin(elev)])
-    dirs = coords / np.linalg.norm(coords, axis=1)[:, None]
-    keep = (dirs @ cam_dir) > margin
-    if keep.sum() < 2:
-        # Fall back to the full line (better than nothing).
-        return coords
-    # Re-connect the kept segments: keep maximal contiguous runs.
-    out = []
-    run = []
-    for i, k in enumerate(keep):
-        if k:
-            run.append(i)
-        else:
-            if len(run) >= 2:
-                out.append(coords[run])
-            run = []
-    if len(run) >= 2:
-        out.append(coords[run])
-    return out if out else coords
-
 
 def _sphere_point(lon_deg, lat_deg, r=1.0):
-    """(x, y, z) for a carrington point at radius r (north pole at +z)."""
+    """(x, y, z) for a Carrington point: right-handed, +z north, lon x->y."""
     lon = np.radians(lon_deg)
     lat = np.radians(lat_deg)
-    x = r * np.cos(lat) * np.sin(lon)
-    y = r * np.cos(lat) * np.cos(lon)
-    z = r * np.sin(lat)
-    return x, y, z
+    return (r * np.cos(lat) * np.cos(lon),
+            r * np.cos(lat) * np.sin(lon),
+            r * np.sin(lat))
 
 
-def _grid_sphere(res=GLOBE_RES):
-    """3D mesh of the sphere + its per-point (lon, lat).
-
-    The longitude axis is closed (0 and 360 coincide), so the mesh wraps
-    cleanly around the globe.
-    """
-    lats = np.arange(-90.0, 90.0 + res, res)
-    lons = np.arange(0.0, 360.0 + res, res)  # 0..360 inclusive
+def _grid_sphere(res_deg):
+    """Vertex mesh of the unit sphere (lon 0..360 inclusive, lat -90..90)."""
+    lats = np.arange(-90.0, 90.0 + 1e-9, res_deg)
+    lons = np.arange(0.0, 360.0 + 1e-9, res_deg)
     lat_grid, lon_grid = np.meshgrid(lats, lons, indexing='ij')
-    lat_r = np.radians(lat_grid)
-    lon_r = np.radians(lon_grid)
-    x = np.cos(lat_r) * np.sin(lon_r)
-    y = np.cos(lat_r) * np.cos(lon_r)
-    z = np.sin(lat_r)
+    x, y, z = _sphere_point(lon_grid, lat_grid)
     return x, y, z, lon_grid, lat_grid
 
 
-def _mesh3d_indices(x):
-    """Triangle index arrays (i, j, k) for a gridded sphere mesh."""
-    nlat, nlon = x.shape
-    i, j, k = [], [], []
-    for li in range(nlat - 1):
-        for lo in range(nlon - 1):
-            a = li * nlon + lo
-            b = (li + 1) * nlon + lo
-            c = (li + 1) * nlon + lo + 1
-            d = li * nlon + lo + 1
-            i.extend([a, a])
-            j.extend([b, c])
-            k.extend([c, d])
-    return np.array(i), np.array(j), np.array(k)
+def _cam_dir(azim_deg, elev_deg):
+    az, el = np.radians(azim_deg), np.radians(elev_deg)
+    return np.array([np.cos(el) * np.cos(az), np.cos(el) * np.sin(az), np.sin(el)])
 
 
-# ---------------------------------------------------------------------------
-# Field-line tracing (one footpoint per day)
-# ---------------------------------------------------------------------------
+def _visible_runs(xyz, cam):
+    """Split a line into runs that are not hidden behind the solar disk.
 
-def _day_key(t):
-    return pys.time_string(t)[:10]
-
-
-def trace_encounter_lines(fps, pr_utils=None, max_lines=None):
-    """Trace one footpoint per calendar day in the encounter.
-
-    Returns a list of dicts: {'coords': (N, 3) array in 3D, 'polarity': float,
-    'day': str, 'lon': float, 'lat': float}.
+    A point is hidden when it is on the far side of the Sun (depth < 0) and
+    projects inside the disk (perpendicular distance < 1 R_sun).
     """
-    times = fps['times']
-    lons = fps['solar_lon']
-    lats = fps['solar_lat']
-    polarity = fps.get('polarity')
+    depth = xyz @ cam
+    perp = np.linalg.norm(xyz - np.outer(depth, cam), axis=1)
+    vis = (depth > 0) | (perp > 1.0)
+    runs, cur = [], []
+    for i, v in enumerate(vis):
+        if v:
+            cur.append(i)
+        else:
+            if len(cur) >= 2:
+                runs.append(xyz[cur])
+            cur = []
+    if len(cur) >= 2:
+        runs.append(xyz[cur])
+    return runs
 
-    # One footpoint per calendar day: the first of the day.
-    per_day = {}
-    for i in range(len(times)):
-        day = _day_key(times[i])
-        if day not in per_day:
-            per_day[day] = i
-    days = sorted(per_day)
-    if max_lines is not None:
-        days = days[:max_lines]
 
-    if pr_utils is None:
-        pr_utils = ap._import_psp_regions()
+# ---------------------------------------------------------------------------
+# Field lines
+# ---------------------------------------------------------------------------
 
-    lines = []
+def _trace(pfss_out, lons, lats):
+    """Trace from photospheric footpoints; [] on failure (streamtracer panics)."""
+    try:
+        return list(ap._trace_field_lines(pfss_out, lons, lats))
+    except BaseException as e:           # pyo3 PanicException is a BaseException
+        if isinstance(e, KeyboardInterrupt):
+            raise
+        print('  (tracing failed: %s)' % ap._redact(e))
+        return []
+
+
+def _line_record(fl, rss):
+    """Resampled xyz + topology for a FieldLine.
+
+    Topology is decided from where the line ends, not from FieldLine.is_open
+    (which only tests |r_start - r_end| > 0.1 and so mislabels traces that
+    stalled mid-corona as open):
+      open   : one end on the photosphere, the other on the source surface
+      closed : both ends on the photosphere
+    Anything else is a truncated trace -> returns 'truncated' (to be dropped).
+    Returns None for degenerate lines.
+    """
+    c = fl.coords
+    if len(c) < 2:
+        return None
+    r = c.radius.to_value('m') / RS_M
+    ends = (r[0], r[-1])
+    lo, hi = min(ends), max(ends)
+    if lo - 1.0 < SURFACE_TOL and hi > rss - SURFACE_TOL:
+        is_open = True
+    elif hi - 1.0 < SURFACE_TOL:
+        is_open = False
+    else:
+        return 'truncated'
+    xyz = np.column_stack(_sphere_point(c.lon.to_value('deg'), c.lat.to_value('deg'), r))
+    arc = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(xyz, axis=0), axis=1))])
+    if arc[-1] < 1e-6:
+        return None
+    tgt = np.linspace(0.0, arc[-1], LINE_POINTS)
+    xyz = np.column_stack([np.interp(tgt, arc, xyz[:, i]) for i in range(3)])
+    # Polarity = sign(Br) on the solar surface (library value; open lines only).
+    # Take it before re-orienting: the library derives it from the trace order.
+    pol = int(np.sign(fl.polarity)) if is_open else 0
+    # Orient photosphere-first so index 0 is the footpoint (the tracer may
+    # return either end first).
+    if np.linalg.norm(xyz[0]) > np.linalg.norm(xyz[-1]):
+        xyz = xyz[::-1].copy()
+    return {'xyz': xyz, 'open': is_open, 'pol': pol}
+
+
+def global_lines(pfss_out, rss, seed=0):
+    """Open and closed lines traced from a lat/lon seed grid (random subsample).
+
+    Returns (open, closed, n_truncated).
+    """
+    # Equal-area seeds: fewer longitudes at high latitude so the poles are not
+    # over-sampled (a plain lat/lon grid piles hundreds of lines at each pole).
+    lat_l, lon_l = [], []
+    for lat in np.arange(-87.0, 87.1, SEED_STEP_DEG):
+        n = max(int(round(360.0 * np.cos(np.radians(lat)) / SEED_STEP_DEG)), 1)
+        lon_l.extend(np.linspace(0.0, 360.0, n, endpoint=False) + 0.37 * SEED_STEP_DEG)
+        lat_l.extend([lat] * n)
+    recs = [_line_record(fl, rss) for fl in _trace(pfss_out, np.array(lon_l) % 360.0, lat_l)]
+    n_trunc = sum(1 for r in recs if isinstance(r, str))
+    recs = [r for r in recs if isinstance(r, dict)]
+    opn = [r for r in recs if r['open']]
+    cls = [r for r in recs if not r['open']]
+    rng = np.random.default_rng(seed)
+    if len(opn) > MAX_OPEN_LINES:
+        opn = [opn[i] for i in sorted(rng.choice(len(opn), MAX_OPEN_LINES, replace=False))]
+    if len(cls) > MAX_CLOSED_LINES:
+        cls = [cls[i] for i in sorted(rng.choice(len(cls), MAX_CLOSED_LINES, replace=False))]
+    return opn, cls, n_trunc
+
+
+def psp_lines(fps, pr_utils, rss, max_lines=None):
+    """One PSP-connected footpoint per calendar day, each from its own day's solve."""
+    times = np.asarray(fps['times'], dtype=float)
+    first = {}
+    for i, t in enumerate(times):
+        first.setdefault(_day_key(t), i)
+    days = sorted(first)[:max_lines]
+    out = []
     for day in days:
-        i = per_day[day]
-        t = times[i]
-        hmi_file = ap._find_hmi_file(t)
-        if hmi_file is None:
+        i = first[day]
+        hmi = ap._find_hmi_file(times[i])
+        if hmi is None:
             print('  (no HMI synoptic for %s; skipping)' % day)
             continue
-        try:
-            pfss_out, _ = ap._solve_pfss(hmi_file, pr_utils)
-            field_lines = ap._trace_field_lines(pfss_out, [lons[i]], [lats[i]])
-        except Exception as e:
-            print('  (trace failed for %s: %s)' % (day, ap._redact(e)))
+        pfss_out, _ = ap._solve_pfss(hmi, pr_utils, rss=rss)
+        lon, lat = float(fps['solar_lon'][i]), float(fps['solar_lat'][i])
+        fls = _trace(pfss_out, [lon], [lat])
+        rec = _line_record(fls[0], rss) if fls else None
+        if not isinstance(rec, dict):
+            print('  (PSP line for %s dropped: %s)' % (day, rec or 'degenerate'))
             continue
-        if len(field_lines) == 0:
-            continue
-        fl = field_lines[0]
-        coords = fl.coords
-        if coords.shape == (0,):
-            continue
-        # 3D points (clipped to the visible-radius range)
-        mask_r = coords.radius.to_value('m') < LINE_RADIUS_CLIP * RS_KM * 1e3  # meters
-        coords = coords[mask_r]
-        if coords.shape == (0,):
-            continue
-        # Resample to a fixed number of points along the arc length so the
-        # lines render smoothly (the tracer emits few, unevenly spaced points).
-        xyz = np.zeros((len(coords), 3))
-        for k in range(len(coords)):
-            c = coords[k]
-            r_rs = c.radius.to_value('m') / (RS_KM * 1e3)  # meters -> Rs
-            # CORONA_SCALE = 1.0 keeps the physical radial extent; a smaller
-            # value compresses the corona's display radius for a bigger globe.
-            r_display = 1.0 + (r_rs - 1.0) * CORONA_SCALE
-            lon = c.lon.to_value('deg')
-            lat = c.lat.to_value('deg')
-            xyz[k, 0], xyz[k, 1], xyz[k, 2] = _sphere_point(lon, lat, r_display)
-        if len(xyz) >= 2:
-            seg = np.diff(xyz, axis=0)
-            seg_len = np.sqrt((seg**2).sum(axis=1))
-            arc = np.concatenate([[0.0], np.cumsum(seg_len)])
-            total = arc[-1]
-            if total > 1e-6:
-                target = np.linspace(0.0, total, min(TRACE_MAX_POINTS, 120))
-                xyz = np.column_stack([np.interp(target, arc, xyz[:, i]) for i in range(3)])
-        pol = float(polarity[i]) if polarity is not None else 1.0
-        lines.append({'coords': xyz, 'polarity': pol, 'day': day,
-                      'lon': float(lons[i]), 'lat': float(lats[i])})
-    return lines
+        rec.update({'day': day, 'lon': lon, 'lat': lat})
+        out.append(rec)
+    return out
+
+
+def _colors(rec):
+    if not rec['open']:
+        return CLOSED
+    return OPEN_POS if rec['pol'] > 0 else OPEN_NEG
 
 
 # ---------------------------------------------------------------------------
-# Rendering
+# Interactive plotly figure
 # ---------------------------------------------------------------------------
 
-def _static_colors(polarity):
-    """(glow, core) hex colors for the static PNG path."""
-    if polarity >= 0:
-        return '#ff6666', '#ff2a2a'
-    return '#66aaff', '#2266ff'
+def _concat(recs):
+    """One NaN-separated polyline for many lines (a single plotly trace)."""
+    if not recs:
+        return [np.nan], [np.nan], [np.nan]
+    parts = []
+    for r in recs:
+        parts.append(r['xyz'])
+        parts.append(np.full((1, 3), np.nan))
+    a = np.vstack(parts)
+    return a[:, 0], a[:, 1], a[:, 2]
 
 
-def _polarity_colors(polarity):
-    """(glow, core) color pair for a polarity sign.
-
-    Glow colors are rgba() strings with low alpha; core colors are solid.
-    """
-    if polarity >= 0:
-        return 'rgba(255,102,102,0.30)', '#ff2a2a'   # red family (positive)
-    return 'rgba(102,170,255,0.30)', '#2266ff'       # blue family (negative)
-
-
-def render_pretty_pfss(enc, fps=None, lines=None, texture_data=None, sampler=None,
-                      aia_path=None, out_html=None, title=None):
-    """Build the interactive (plotly) 3D figure. Returns the Figure."""
+def render_html(enc, model, out_html=None, subtitle_extra=''):
     import plotly.graph_objects as go
+    cmap = _texture_cmap()
 
-    if fps is None:
-        fps = load_encounter_footpoints(enc)
-    if aia_path is None:
-        aia_path = pick_aia_image(enc, fps)
-    if texture_data is None or sampler is None:
-        texture_data, sampler = build_globe_texture(aia_path)
-    if lines is None:
-        lines = trace_encounter_lines(fps)
+    res = 1.0
+    x, y, z, lon_g, lat_g = _grid_sphere(res)
+    tex = texture_on_grid(model['texture'], lon_g, lat_g, res)
+    colorscale = [[v, '#%02x%02x%02x' % tuple(int(255 * c) for c in cmap(v)[:3])]
+                  for v in np.linspace(0, 1, 32)]
 
-    x, y, z, lon_grid, lat_grid = _grid_sphere()
-    tex = np.full(lon_grid.shape, np.nan)
-    flat_lon = lon_grid.ravel()
-    flat_lat = lat_grid.ravel()
-    flat_tex = np.array([sampler(lo, la) for lo, la in zip(flat_lon, flat_lat)])
-    tex = flat_tex.reshape(lon_grid.shape)
-    # Replace NaN (unobserved) with a very dark value.
-    with np.errstate(invalid='ignore'):
-        if np.any(np.isfinite(tex)):
-            tex_plot = np.where(np.isfinite(tex), tex, np.nanmin(tex) * 0.05)
-        else:
-            tex_plot = np.full(tex.shape, 1e-2)
-
-    # Normalize texture to [0, 1] for coloring (log scale for contrast)
-    with np.errstate(invalid='ignore'):
-        log_tex = np.log10(np.maximum(tex_plot, 1e-3))
-    tex_norm = (log_tex - np.nanmin(log_tex)) / (np.nanmax(log_tex) - np.nanmin(log_tex) + 1e-12)
-    tex_norm = np.nan_to_num(tex_norm, nan=0.0, posinf=1.0, neginf=0.0)
-
-    i, j, k = _mesh3d_indices(x)
     fig = go.Figure()
+    fig.add_trace(go.Surface(
+        x=x, y=y, z=z, surfacecolor=tex, colorscale=colorscale, cmin=0, cmax=1,
+        showscale=False, hoverinfo='skip',
+        lighting=dict(ambient=0.75, diffuse=0.45, specular=0.05, roughness=0.9),
+        name='AIA 193 synoptic'))
 
-    # Globe surface
-    fig.add_trace(go.Mesh3d(
-        x=x.ravel(), y=y.ravel(), z=z.ravel(),
-        i=i, j=j, k=k,
-        vertexcolor=tex_norm.ravel(),
-        colorscale=[[0.0, '#0a0e1a'], [0.45, '#1a2b45'], [0.75, '#3d5a80'], [0.92, '#8ecae6'], [1.0, '#ffffff']],
-        showscale=False,
-        lighting=dict(ambient=0.55, diffuse=0.75, specular=0.08, roughness=0.85),
-        flatshading=False,
-        name='AIA globe',
-    ))
+    def add(recs, colors, glow_w, core_w, name, group, show_legend=True):
+        gx, gy, gz = _concat(recs)
+        fig.add_trace(go.Scatter3d(x=gx, y=gy, z=gz, mode='lines', hoverinfo='skip',
+                                   line=dict(color=colors[0], width=glow_w),
+                                   showlegend=False, legendgroup=group))
+        fig.add_trace(go.Scatter3d(x=gx, y=gy, z=gz, mode='lines', hoverinfo='skip',
+                                   line=dict(color=colors[1], width=core_w),
+                                   name=name, showlegend=show_legend and bool(recs),
+                                   legendgroup=group))
 
-    # Field lines: glow + core
-    for i, line in enumerate(lines):
-        glow_c, core_c = _polarity_colors(line['polarity'])
-        coords = line['coords']
-        # glow
+    opn = model['open']
+    add([r for r in model['closed']], CLOSED, 3, 1.0, 'Closed (no polarity)', 'c')
+    add([r for r in opn if r['pol'] > 0], OPEN_POS, 7, 2.0, 'Open, outward (+)', 'op')
+    add([r for r in opn if r['pol'] < 0], OPEN_NEG, 7, 2.0, 'Open, inward (-)', 'on')
+
+    psp = model['psp']
+    add([r for r in psp if r['open'] and r['pol'] > 0], OPEN_POS, 11, 4.0,
+        'PSP-connected, open (+)', 'pp')
+    add([r for r in psp if r['open'] and r['pol'] < 0], OPEN_NEG, 11, 4.0,
+        'PSP-connected, open (-)', 'pn')
+    add([r for r in psp if not r['open']], CLOSED, 9, 3.0, 'PSP-connected, closed', 'pc')
+    if psp:
+        fx = [r['xyz'][0, 0] for r in psp]
+        fy = [r['xyz'][0, 1] for r in psp]
+        fz = [r['xyz'][0, 2] for r in psp]
         fig.add_trace(go.Scatter3d(
-            x=coords[:, 0], y=coords[:, 1], z=coords[:, 2],
-            mode='lines',
-            line=dict(color=glow_c, width=7),
-            hoverinfo='skip', showlegend=False,
-        ))
-        # core
-        fig.add_trace(go.Scatter3d(
-            x=coords[:, 0], y=coords[:, 1], z=coords[:, 2],
-            mode='lines',
-            line=dict(color=core_c, width=2.2),
-            hoverinfo='skip', showlegend=False,
-        ))
+            x=fx, y=fy, z=fz, mode='markers', hovertext=[r['day'] for r in psp],
+            hoverinfo='text', name='PSP footpoints (daily)',
+            marker=dict(size=4, color='#ffffff', line=dict(color='#05070d', width=1))))
 
-    # Legend: positive / negative polarity
-    fig.add_trace(go.Scatter3d(
-        x=[None], y=[None], z=[None], mode='lines',
-        line=dict(color='#ff2a2a', width=5), name='Positive polarity',
-        showlegend=True,
-    ))
-    fig.add_trace(go.Scatter3d(
-        x=[None], y=[None], z=[None], mode='lines',
-        line=dict(color='#2266ff', width=5), name='Negative polarity',
-        showlegend=True,
-    ))
-
-    if lines:
-        mean_lon = np.degrees(np.arctan2(
-            np.mean(np.sin(np.radians([line['lon'] for line in lines]))),
-            np.mean(np.cos(np.radians([line['lon'] for line in lines])))))
-        mean_lat = np.mean([line['lat'] for line in lines])
-        dir_lon = np.radians(mean_lon)
-        dir_lat = np.radians(mean_lat)
-        # Camera eye along the mean footpoint direction (slightly raised).
-        cam_eye = (np.cos(dir_lat) * np.sin(dir_lon) * 2.2,
-                   np.cos(dir_lat) * np.cos(dir_lon) * 2.2,
-                   np.sin(dir_lat) * 2.2 + 0.35)
+    if psp:
+        ml = np.degrees(np.arctan2(np.mean([np.sin(np.radians(r['lon'])) for r in psp]),
+                                   np.mean([np.cos(np.radians(r['lon'])) for r in psp])))
+        mb = float(np.mean([r['lat'] for r in psp]))
     else:
-        cam_eye = (1.4, 1.4, 0.8)
+        ml, mb = 0.0, 0.0
+    ex, ey, ez = _sphere_point(ml, mb + 8.0, 1.0)
 
-    if title is None:
-        title = 'Encounter %d — PFSS Model' % enc
     t0, t1 = _encounter_dates(enc)
-    subtitle = '%s → %s' % (pys.time_string(t0, fmt='%Y-%m-%d'), pys.time_string(t1, fmt='%Y-%m-%d'))
-
+    sub = '%s \u2192 %s  \u00b7  PFSS source surface %.1f R\u2609%s' % (
+        pys.time_string(t0)[:10], pys.time_string(t1)[:10], model['rss'], subtitle_extra)
+    lim = model['rss'] + 0.1
+    ax = dict(visible=False, showbackground=False, range=[-lim, lim])
     fig.update_layout(
-        title=dict(text='<b>%s</b><br><span style="font-size:13px;color:#c8c8c8">%s</span>' % (title, subtitle),
+        title=dict(text='<b>Encounter %d \u2014 PFSS Model</b><br>'
+                        '<span style="font-size:13px;color:#c8c8c8">%s</span>' % (enc, sub),
                    x=0.5, xanchor='center', font=dict(color='#f2f2f2', size=22)),
-        paper_bgcolor='#05070d',
-        font=dict(color='#e8e8e8'),
+        paper_bgcolor='#05070d', font=dict(color='#e8e8e8'),
         margin=dict(l=0, r=0, t=90, b=0),
-        scene=dict(
-            xaxis=dict(visible=False, backgroundcolor='#05070d', showbackground=False),
-            yaxis=dict(visible=False, backgroundcolor='#05070d', showbackground=False),
-            zaxis=dict(visible=False, backgroundcolor='#05070d', showbackground=False),
-            aspectmode='cube',
-            aspectratio=dict(x=1, y=1, z=1),
-            camera=dict(eye=dict(x=cam_eye[0], y=cam_eye[1], z=cam_eye[2])),
-            bgcolor='#05070d',
-        ),
-        legend=dict(font=dict(color='#e8e8e8', size=13), bgcolor='rgba(5,7,13,0.55)',
-                    bordercolor='#3a3f4b', borderwidth=1),
-    )
-
+        scene=dict(xaxis=ax, yaxis=ax, zaxis=ax, aspectmode='cube', bgcolor='#05070d',
+                   camera=dict(eye=dict(x=ex * 1.15, y=ey * 1.15, z=ez * 1.15),
+                               up=dict(x=0, y=0, z=1))),
+        legend=dict(font=dict(color='#e8e8e8', size=12), bgcolor='rgba(5,7,13,0.55)',
+                    bordercolor='#3a3f4b', borderwidth=1))
     if out_html is not None:
         fig.write_html(out_html, include_plotlyjs='cdn')
     return fig
 
 
 # ---------------------------------------------------------------------------
-# Static PNG saves (north-south + three sides)
+# Static PNGs
 # ---------------------------------------------------------------------------
 
-def save_static_pngs(enc, fps=None, lines=None, sampler=None, tex_norm=None,
-                    out_dir=None):
-    """Save static 3D PNGs: a north-south view and three sides of the Sun."""
+def save_pngs(enc, model, out_dir, subtitle_extra=''):
+    """Static views: north pole, south pole, and three equatorial sides."""
     import matplotlib
     matplotlib.use('Agg')
     import matplotlib.pyplot as plt
+    from mpl_toolkits.mplot3d.art3d import Line3DCollection
 
-    if fps is None:
-        fps = load_encounter_footpoints(enc)
-    if sampler is None:
-        aia_path = pick_aia_image(enc, fps)
-        texture_data, sampler = build_globe_texture(aia_path)
-    if lines is None:
-        lines = trace_encounter_lines(fps)
+    cmap = _texture_cmap()
+    res = 0.5
+    x, y, z, lon_g, lat_g = _grid_sphere(res)
+    rgba_base = cmap(texture_on_grid(model['texture'], lon_g, lat_g, res))
+    nrm = np.stack([x, y, z], axis=-1)
 
-    x, y, z, lon_grid, lat_grid = _grid_sphere()
-    tex = np.full(lon_grid.shape, np.nan)
-    flat = [sampler(lo, la) for lo, la in zip(lon_grid.ravel(), lat_grid.ravel())]
-    tex = np.array(flat).reshape(lon_grid.shape)
-    with np.errstate(invalid='ignore'):
-        log_tex = np.log10(np.maximum(tex, 1e-3))
-        if np.any(np.isfinite(log_tex)):
-            tex_norm = (log_tex - np.nanmin(log_tex)) / (np.nanmax(log_tex) - np.nanmin(log_tex) + 1e-12)
-        else:
-            tex_norm = np.zeros(tex.shape)
-    tex_norm = np.nan_to_num(tex_norm, nan=0.0)
+    psp = model['psp']
+    ml = (np.degrees(np.arctan2(np.mean([np.sin(np.radians(r['lon'])) for r in psp]),
+                                np.mean([np.cos(np.radians(r['lon'])) for r in psp])))
+          if psp else 0.0)
+    views = [('north_pole', ml, 90.0), ('south_pole', ml, -90.0),
+             ('side_1', ml, 12.0), ('side_2', ml + 120.0, 12.0), ('side_3', ml + 240.0, 12.0)]
 
-    # Face the camera at the encounter's mean footpoint direction (slightly
-    # raised) so the field lines are centered; the three sides offset around it.
-    if lines:
-        mean_lon = np.degrees(np.arctan2(
-            np.mean(np.sin(np.radians([line['lon'] for line in lines]))),
-            np.mean(np.cos(np.radians([line['lon'] for line in lines])))))
-        mean_lat = np.mean([line['lat'] for line in lines])
-    else:
-        mean_lon = 0.0
-        mean_lat = 0.0
-    azim_home = 90.0 - mean_lon
-    view_specs = [
-        ('north_south',  azim_home,       mean_lat + 4),
-        ('side_1',       azim_home + 120, mean_lat + 4),
-        ('side_2',       azim_home + 240, mean_lat + 4),
-        ('side_3',       azim_home - 120, mean_lat + 4),
-    ]
-
+    t0, t1 = _encounter_dates(enc)
+    sub = '%s \u2192 %s  \u00b7  PFSS source surface %.1f R\u2609%s' % (
+        pys.time_string(t0)[:10], pys.time_string(t1)[:10], model['rss'], subtitle_extra)
+    lim = model['rss'] + 0.1
     os.makedirs(out_dir, exist_ok=True)
     saved = []
-    for name, azim, elev in view_specs:
-        fig = plt.figure(figsize=(10, 10), facecolor='#05070d')
-        ax = fig.add_subplot(111, projection='3d', facecolor='#05070d')
-        ax.set_position([0.0, 0.0, 1.0, 0.88])
-        ax.view_init(elev=elev, azim=azim)
+    for name, azim, elev in views:
+        cam = _cam_dir(azim, elev)
+        fig = plt.figure(figsize=(10, 10.4), facecolor='#05070d')
+        ax = fig.add_axes([0.0, 0.0, 1.0, 0.92], projection='3d', facecolor='#05070d')
         ax.set_axis_off()
-        ax.set_box_aspect((1, 1, 1), zoom=1.05)
-        t0, t1 = _encounter_dates(enc)
-        fig.suptitle('Encounter %d — PFSS Model' % enc,
-                     y=0.975, fontsize=22, fontweight='bold', color='#f2f2f2')
-        fig.text(0.5, 0.925, '%s → %s' % (pys.time_string(t0, fmt='%Y-%m-%d'),
-                                           pys.time_string(t1, fmt='%Y-%m-%d')),
-                 ha='center', fontsize=12, color='#c8c8c8')
-        lim = 1.0 + (LINE_RADIUS_CLIP - 1.0) * CORONA_SCALE + 0.15
-        ax.set_xlim(-lim, lim)
-        ax.set_ylim(-lim, lim)
-        ax.set_zlim(-lim, lim)
         ax.set_proj_type('ortho')
+        ax.view_init(elev=elev, azim=azim)
+        ax.set_box_aspect((1, 1, 1), zoom=1.75)
+        ax.set_xlim(-lim, lim); ax.set_ylim(-lim, lim); ax.set_zlim(-lim, lim)
 
-        # Globe (semi-transparent so the lines glow through it)
-        tex_rgba = _tex_to_rgba(tex_norm).copy()
-        tex_rgba[..., 3] = 0.75
-        ax.plot_surface(x, y, z, facecolors=tex_rgba,
+        # Globe with limb darkening so it reads as a sphere
+        shade = 0.30 + 0.70 * np.clip(nrm @ cam, 0, 1) ** 0.6
+        rgba = rgba_base.copy()
+        rgba[..., :3] *= shade[..., None]
+        ax.plot_surface(x, y, z, facecolors=rgba, rstride=1, cstride=1,
                         linewidth=0, antialiased=False, shade=False)
 
-        # Lines (clipped to the camera-facing hemisphere)
-        for line in lines:
-            glow_c, core_c = _static_colors(line['polarity'])
-            segments = _clip_front_hemisphere(line['coords'], azim, elev)
-            for seg in (segments if isinstance(segments, list) else [segments]):
-                ax.plot(seg[:, 0], seg[:, 1], seg[:, 2],
-                        color=glow_c, linewidth=7, alpha=0.40)
-                ax.plot(seg[:, 0], seg[:, 1], seg[:, 2],
-                        color=core_c, linewidth=2.6, alpha=0.98)
+        def draw(recs, colors, glow_w, core_w):
+            glow, core = [], []
+            for r in recs:
+                for run in _visible_runs(r['xyz'], cam):
+                    glow.append(run); core.append(run)
+            if not glow:
+                return
+            ax.add_collection3d(Line3DCollection(glow, colors=colors[0], linewidths=glow_w),
+                                   autolim=False)
+            ax.add_collection3d(Line3DCollection(core, colors=colors[1], linewidths=core_w),
+                                   autolim=False)
 
+        # matplotlib wants hex/rgba, not css rgba() strings
+        g = {'c': ((1, 1, 1, 0.18), '#ffffff'),
+             'p': ((1.0, 0.35, 0.35, 0.30), '#ff3b3b'),
+             'n': ((0.35, 0.63, 1.0, 0.30), '#3b82ff')}
+        draw(model['closed'], g['c'], 3, 0.9)
+        draw([r for r in model['open'] if r['pol'] > 0], g['p'], 5, 1.4)
+        draw([r for r in model['open'] if r['pol'] < 0], g['n'], 5, 1.4)
+        draw([r for r in psp if not r['open']], g['c'], 8, 3.0)
+        draw([r for r in psp if r['open'] and r['pol'] > 0], g['p'], 9, 3.4)
+        draw([r for r in psp if r['open'] and r['pol'] < 0], g['n'], 9, 3.4)
+        for r in psp:                                  # footpoint markers (front side only)
+            p = r['xyz'][0]
+            if p @ cam > 0:
+                ax.scatter([p[0]], [p[1]], [p[2]], s=22, c='#ffffff',
+                           edgecolors='#05070d', linewidths=0.6, depthshade=False)
+
+        fig.text(0.5, 0.965, 'Encounter %d \u2014 PFSS Model' % enc, ha='center',
+                 fontsize=22, fontweight='bold', color='#f2f2f2')
+        fig.text(0.5, 0.935, sub, ha='center', fontsize=11.5, color='#c8c8c8')
+        fig.text(0.015, 0.012,
+                 'red = open, outward (+)    blue = open, inward (\u2212)    white = closed',
+                 fontsize=10, color='#9aa3b2',
+                 bbox=dict(facecolor='#05070d', edgecolor='none', alpha=0.85, pad=4))
         out_path = os.path.join(out_dir, 'Enc_%d_%s.png' % (enc, name))
-        fig.savefig(out_path, dpi=180, facecolor='#05070d',
-                    bbox_inches='tight', pad_inches=0.1)
+        fig.savefig(out_path, dpi=170, facecolor='#05070d')
         plt.close(fig)
         saved.append(out_path)
     return saved
-
-
-def _tex_to_rgba(tex_norm, res=None):
-    """Map the normalized texture grid to RGBA facecolors."""
-    import matplotlib.colors as mcolors
-    cmap = mcolors.LinearSegmentedColormap.from_list(
-        'aia_dark', ['#0a0e1a', '#1a2b45', '#3d5a80', '#8ecae6', '#ffffff'])
-    return cmap(tex_norm)
 
 
 # ---------------------------------------------------------------------------
 # Orchestration
 # ---------------------------------------------------------------------------
 
-def pretty_pfss(enc, out_dir=None, pngs=True, html=True, max_lines=None,
-                title=None, verbose=True):
-    """Build the pretty PFSS model for an encounter.
+def build_model(enc, rss=PRETTY_RSS, max_psp_lines=None, verbose=True):
+    """Assemble everything needed to render an encounter."""
+    pr_utils = ap._import_psp_regions()
+    fps = load_encounter_footpoints(enc)
+    if fps is None:
+        raise RuntimeError('No footpoint data for encounter %d' % enc)
+    ip = perihelion_index(fps)
+    t_peri = float(fps['times'][ip])
+    cr = carrington_rotation(t_peri)
+    if verbose:
+        print('Encounter %d: %d footpoints, perihelion %s (CR %d)'
+              % (enc, len(fps['times']), pys.time_string(t_peri)[:16], cr))
 
-    Parameters
-    ----------
-    enc : int
-        Encounter number (1-based).
-    out_dir : str, optional
-        Output directory (default: ~/Desktop/PFSS Models/Enc_N).
-    pngs : bool
-        Save static PNG saves (north-south + three sides).
-    html : bool
-        Save the interactive plotly HTML.
-    max_lines : int, optional
-        Cap the number of traced lines (per-day sample).
-    title : str, optional
-    verbose : bool
+    texture = load_synoptic(cr)
 
-    Returns
-    -------
-    dict with the output paths.
-    """
+    hmi = ap._find_hmi_file(t_peri)
+    if hmi is None:
+        raise RuntimeError('No HMI synoptic near perihelion for encounter %d' % enc)
+    pfss_out, _ = ap._solve_pfss(hmi, pr_utils, rss=rss)
+    opn, cls, n_trunc = global_lines(pfss_out, rss)
+    psp = psp_lines(fps, pr_utils, rss, max_lines=max_psp_lines)
+    if verbose:
+        n_po = sum(r['open'] for r in psp)
+        print('  global lines: %d open, %d closed (drawn), %d truncated traces dropped'
+              '  |  PSP daily lines: %d open, %d closed'
+              % (len(opn), len(cls), n_trunc, n_po, len(psp) - n_po))
+        # compare PFSS polarity with the pickle's, where a day is open
+        i_by_day = {}
+        for i, t in enumerate(fps['times']):
+            i_by_day.setdefault(_day_key(t), i)
+        diff = sum(1 for r in psp if r['open']
+                   and np.sign(fps['polarity'][i_by_day[r['day']]]) not in (0, r['pol']))
+        if diff:
+            print('  note: %d open PSP line(s) have the opposite polarity to the pickle' % diff)
+    return {'texture': texture, 'open': opn, 'closed': cls, 'psp': psp,
+            'rss': rss, 'cr': cr, 'hmi': os.path.basename(hmi)}
+
+
+def pretty_pfss(enc, out_dir=None, pngs=True, html=True, rss=PRETTY_RSS,
+                max_psp_lines=None, verbose=True):
+    """Build the pretty PFSS model for an encounter. Returns the output paths."""
     if out_dir is None:
         out_dir = os.path.join(output_path(), 'PFSS Models', 'Enc_%d' % enc)
     os.makedirs(out_dir, exist_ok=True)
-
-    if verbose:
-        print('Encounter %d: loading footpoints...' % enc)
-    fps = load_encounter_footpoints(enc)
-    if fps is None:
-        raise RuntimeError('No footpoint file for encounter %d' % enc)
-    print('  %d footpoints, %d days' % (len(fps['times']),
-                                       len(set(_day_key(t) for t in fps['times']))))
-
-    if verbose:
-        print('Encounter %d: choosing AIA image...' % enc)
-    aia_path = pick_aia_image(enc, fps)
-    if aia_path is None:
-        raise RuntimeError('No AIA 193 A image found for encounter %d' % enc)
-    print('  texture: %s' % os.path.basename(aia_path))
-
-    texture_data, sampler = build_globe_texture(aia_path)
-
-    if verbose:
-        print('Encounter %d: tracing lines (one per day)...' % enc)
-    lines = trace_encounter_lines(fps, max_lines=max_lines)
-    print('  traced %d lines' % len(lines))
-
+    model = build_model(enc, rss=rss, max_psp_lines=max_psp_lines, verbose=verbose)
+    extra = '  \u00b7  AIA 193 \u00c5 synoptic CR %d' % model['cr']
     outputs = {'dir': out_dir, 'html': None, 'pngs': []}
-
     if html:
-        html_path = os.path.join(out_dir, 'Enc_%d_pretty_model.html' % enc)
-        render_pretty_pfss(enc, fps=fps, lines=lines, sampler=sampler,
-                          texture_data=texture_data, aia_path=aia_path,
-                          out_html=html_path, title=title)
-        outputs['html'] = html_path
-        print('  saved HTML: %s' % html_path)
-
+        p = os.path.join(out_dir, 'Enc_%d_pretty_model.html' % enc)
+        render_html(enc, model, out_html=p, subtitle_extra=extra)
+        outputs['html'] = p
+        if verbose:
+            print('  saved HTML: %s' % p)
     if pngs:
-        saved = save_static_pngs(enc, fps=fps, lines=lines, sampler=sampler,
-                                 out_dir=out_dir)
-        outputs['pngs'] = saved
-        for p in saved:
-            print('  saved PNG: %s' % p)
-
+        outputs['pngs'] = save_pngs(enc, model, out_dir, subtitle_extra=extra)
+        if verbose:
+            for p in outputs['pngs']:
+                print('  saved PNG: %s' % p)
     return outputs
 
 
@@ -584,13 +613,13 @@ def _main():
     parser = argparse.ArgumentParser(description='Build pretty PFSS models')
     parser.add_argument('enc', type=int, nargs='+', help='Encounter number(s)')
     parser.add_argument('--out', default=None, help='Output directory (default ~/Desktop/PFSS Models/Enc_N)')
+    parser.add_argument('--rss', type=float, default=PRETTY_RSS, help='Source-surface radius (R_sun)')
     parser.add_argument('--no-html', action='store_true')
     parser.add_argument('--no-pngs', action='store_true')
-    parser.add_argument('--max-lines', type=int, default=None)
     args = parser.parse_args()
     for enc in args.enc:
-        pretty_pfss(enc, out_dir=args.out, html=not args.no_html,
-                    pngs=not args.no_pngs, max_lines=args.max_lines)
+        pretty_pfss(enc, out_dir=args.out, rss=args.rss,
+                    html=not args.no_html, pngs=not args.no_pngs)
 
 
 if __name__ == '__main__':
