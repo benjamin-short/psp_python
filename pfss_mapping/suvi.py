@@ -24,7 +24,7 @@ import urllib.request
 
 import numpy as np
 
-from .config import get_spedas_data_dir
+from . import config
 
 THMAP_URL = ('https://data.ngdc.noaa.gov/platforms/solar-space-observing-satellites/'
              'goes/%s/l2/data/suvi-l2-thmap/%04d/%02d/%02d/')
@@ -123,7 +123,7 @@ def project_to_pixels(lon_deg, lat_deg, l0_deg, b0_deg, dsun_rs, npix=1280, crpi
 
 
 def _cache_path(cr, res):
-    d = os.path.join(get_spedas_data_dir(), 'suvi', 'synoptic')
+    d = config.data_dir('suvi', 'synoptic')
     os.makedirs(d, exist_ok=True)
     return os.path.join(d, 'thmap_v2_cr%04d_%.2fdeg.npz' % (cr, res))
 

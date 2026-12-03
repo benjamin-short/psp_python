@@ -31,12 +31,10 @@ import urllib.request
 import numpy as np
 import pyspedas as pys
 
-from .config import output_path, get_spedas_data_dir
-
-ap = importlib.import_module('psp_waves.auto_plot')
+from . import config, encounters, footpoints as fp_mod, magnetogram as mg
 
 RS_M = 6.957e8               # solar radius in metres (sunpy/pfss value)
-PRETTY_RSS = ap.PFSS_RSS     # PFSS source-surface radius (R_sun); 2.5, shared with auto_plot
+PRETTY_RSS = config.PFSS_RSS   # PFSS source-surface radius (R_sun)
 
 SEED_STEP_DEG = 3.0          # seed spacing (equal-area) of the global grid
 MAX_OPEN_LINES = 350         # cap on drawn open lines (random subsample)
@@ -59,7 +57,7 @@ CLOSED = ('rgba(255,255,255,0.18)', '#ffffff')
 
 def _encounter_dates(enc):
     """(t0, t1) unix floats for the encounter's date range."""
-    t0, t1 = ap.enc_flt[enc - 1]
+    t0, t1 = encounters.enc_window(enc)
     return t0, t1
 
 
@@ -70,7 +68,7 @@ def load_encounter_footpoints(enc):
     encounter's date range are dropped so perihelion and the per-day lines
     belong to this encounter.
     """
-    fps = ap._read_footpoints(enc)
+    fps = fp_mod.read_footpoints(enc)
     if fps is None:
         return None
     t0, t1 = _encounter_dates(enc)
@@ -109,7 +107,7 @@ def carrington_rotation(t):
 
 def synoptic_path(cr):
     """Local path of the SSC AIA 193 synoptic map for a rotation (downloads once)."""
-    cache = os.path.join(get_spedas_data_dir(), 'sunpy', 'AIA_synoptic', '193')
+    cache = config.data_dir('sunpy', 'AIA_synoptic', '193')
     os.makedirs(cache, exist_ok=True)
     path = os.path.join(cache, 'cmAIA193cr%04dC0.fts.gz' % cr)
     if os.path.isfile(path) and os.path.getsize(path) > 1e6:
@@ -258,11 +256,11 @@ def _visible_runs(xyz, cam):
 def _trace(pfss_out, lons, lats):
     """Trace from photospheric footpoints; [] on failure (streamtracer panics)."""
     try:
-        return list(ap._trace_field_lines(pfss_out, lons, lats))
+        return list(mg.trace_from_surface(pfss_out, lons, lats))
     except BaseException as e:           # pyo3 PanicException is a BaseException
         if isinstance(e, KeyboardInterrupt):
             raise
-        print('  (tracing failed: %s)' % ap._redact(e))
+        print('  (tracing failed: %s)' % config.redact(e))
         return []
 
 
@@ -330,7 +328,7 @@ def global_lines(pfss_out, rss, seed=0):
     return opn, cls, n_trunc
 
 
-def psp_lines(fps, pr_utils, rss, max_lines=None):
+def psp_lines(fps, rss, max_lines=None):
     """One PSP-connected footpoint per calendar day, each from its own day's solve."""
     times = np.asarray(fps['times'], dtype=float)
     first = {}
@@ -340,11 +338,11 @@ def psp_lines(fps, pr_utils, rss, max_lines=None):
     out = []
     for day in days:
         i = first[day]
-        hmi = ap._find_hmi_file(times[i])
-        if hmi is None:
+        frame = mg.find_frame(times[i], tolerance_days=1.5, download=False)
+        if frame is None or frame[3] == 'persistence':
             print('  (no HMI synoptic for %s; skipping)' % day)
             continue
-        pfss_out, _ = ap._solve_pfss(hmi, pr_utils, rss=rss)
+        pfss_out = mg.solve_pfss(frame[0], rss=rss)
         lon, lat = float(fps['solar_lon'][i]), float(fps['solar_lat'][i])
         fls = _trace(pfss_out, [lon], [lat])
         rec = _line_record(fls[0], rss) if fls else None
@@ -372,7 +370,7 @@ def aia_texture(cr):
 
 
 def suvi_texture(cr):
-    ss = importlib.import_module('psp_waves.suvi_synoptic')
+    ss = importlib.import_module('pfss_mapping.suvi')
     m = ss.thematic_mosaic(cr)
     return {'kind': 'categorical', 'data': m['index'], 'res': m['res'], 'palette': ss.PALETTE,
             'label': 'SUVI thematic map (%s) CR %d' % (m['sats'], cr), 'prefix': 'suvi_',
@@ -677,7 +675,6 @@ def save_footpoint_table(enc, model, out_dir, tex_key='suvi'):
 
 def build_model(enc, rss=PRETTY_RSS, max_psp_lines=None, textures=('aia',), verbose=True):
     """Assemble everything needed to render an encounter."""
-    pr_utils = ap._import_psp_regions()
     fps = load_encounter_footpoints(enc)
     if fps is None:
         raise RuntimeError('No footpoint data for encounter %d' % enc)
@@ -699,12 +696,13 @@ def build_model(enc, rss=PRETTY_RSS, max_psp_lines=None, textures=('aia',), verb
     if not tex_built:
         raise RuntimeError('No texture could be built for encounter %d: %s' % (enc, tex_errors))
 
-    hmi = ap._find_hmi_file(t_peri)
-    if hmi is None:
+    frame = mg.find_frame(t_peri, tolerance_days=1.5, download=False)
+    if frame is None or frame[3] == 'persistence':
         raise RuntimeError('No HMI synoptic near perihelion for encounter %d' % enc)
-    pfss_out, _ = ap._solve_pfss(hmi, pr_utils, rss=rss)
+    hmi = frame[0]
+    pfss_out = mg.solve_pfss(hmi, rss=rss)
     opn, cls, n_trunc = global_lines(pfss_out, rss)
-    psp = psp_lines(fps, pr_utils, rss, max_lines=max_psp_lines)
+    psp = psp_lines(fps, rss, max_lines=max_psp_lines)
     if verbose:
         n_po = sum(r['open'] for r in psp)
         print('  global lines: %d open, %d closed (drawn), %d truncated traces dropped'
@@ -731,7 +729,7 @@ def pretty_pfss(enc, out_dir=None, pngs=True, html=True, rss=PRETTY_RSS,
     model is computed once and shared.
     """
     if out_dir is None:
-        out_dir = os.path.join(output_path(), 'PFSS Models', 'Enc_%d' % enc)
+        out_dir = os.path.join(config.output_dir(), 'PFSS Models', 'Enc_%d' % enc)
     os.makedirs(out_dir, exist_ok=True)
     model = build_model(enc, rss=rss, max_psp_lines=max_psp_lines, textures=textures, verbose=verbose)
     outputs = {'dir': out_dir, 'html': {}, 'pngs': {}, 'tables': {}, 'skipped': model['texture_errors']}
