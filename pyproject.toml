@@ -1,0 +1,50 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "psp-python"
+version = "0.1.0"
+description = "Parker Solar Probe data download, view, and analysis code"
+readme = "README.md"
+# 3.13 is the tested/reference environment (see psp_regions/USERS_GUIDE.md);
+# no newer-only syntax is used, but only 3.13 is verified.
+requires-python = ">=3.13"
+# parkersolarwind (psp_regions) is not on PyPI — install it from its source
+# repo (see README). pytplot / adapt/ are not packaged: the legacy adapt/
+# package is broken under pyspedas 2.x (pyspedas.analysis.time_clip is gone)
+# and needs pytplot, which is not installed.
+dependencies = [
+    "pyspedas>=2.0",
+    "numpy",
+    "pandas",
+    "scipy",
+    "matplotlib",
+    "astropy",
+    "h5py",
+    "cdflib",
+    "sunpy",
+    "sunkit-magex",
+    "scikit-learn",
+    "lmfit",
+    "findpeaks",
+    "xarray",
+    "python-dateutil",
+    "plotly",
+]
+
+[project.optional-dependencies]
+dev = [
+    "ruff",
+]
+# OpenCV is only needed for psp_waves/wave_sort.py (event_find / wave_sort).
+waves = [
+    "opencv-python",
+]
+
+[tool.setuptools]
+packages = [
+    "psp_regions",
+    "psp_waves",
+    "pfss_mapping",
+]

@@ -1,0 +1,4 @@
+# Convenience pointer for pip. The canonical dependency list lives in pyproject.toml.
+# NOTE: `-e .` is resolved relative to the current working directory —
+# run `pip install -r requirements.txt` from the repository root.
+-e .
