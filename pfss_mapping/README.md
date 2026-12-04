@@ -60,7 +60,8 @@ res = pm.predict('IMAP', '2026-11-20', '2026-12-10', vsw=[350, 450])
 res.summary()        # per spacecraft / speed-scenario overview
 res.to_csv(path)     # full long-format table
 res.plot_maps(texture='aia')          # per-rotation Carrington maps (PNG)
-res.plot_globe(texture='aia')         # interactive 3D globe (HTML) + PNG option
+res.plot_globe(texture='aia')         # interactive 3D globe (HTML)
+res.plot_globe(texture='aia', global_lines=False)   # faster, tracks + connections only
 ```
 
 Result statuses: `ok` (mapped), `unresolved` (PFSS could not trace the line),

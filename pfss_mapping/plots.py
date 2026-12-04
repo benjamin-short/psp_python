@@ -265,7 +265,8 @@ def _connections(result, mask, per_spacecraft=5):
     return out
 
 
-def plot_globe(result, texture='aia', out_dir=None, rotation=None, html=True, pngs=False, verbose=True):
+def plot_globe(result, texture='aia', out_dir=None, rotation=None, html=True, pngs=False, verbose=True,
+              global_lines=True):
     """3D globe for one rotation (default: the one with most mapped samples).
 
     Returns {'html': path or None, 'pngs': [...], 'rotation': CR}.
@@ -287,7 +288,7 @@ def plot_globe(result, texture='aia', out_dir=None, rotation=None, html=True, pn
 
     fr = _mid_frame(tab, mask)
     opn, cls = [], []
-    if fr is not None:
+    if fr is not None and global_lines:
         opn, cls, _ = pretty.global_lines(magnetogram.solve_pfss(fr[0], rss=meta['rss']), meta['rss'])
     tracks = _tracks_for(result, mask)
     model = {'textures': {key: tex}, 'open': opn, 'closed': cls, 'psp': [], 'rss': meta['rss'], 'cr': cr,
