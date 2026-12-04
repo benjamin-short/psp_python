@@ -282,8 +282,13 @@ def plot_globe(result, texture='aia', out_dir=None, rotation=None, html=True, pn
     out_dir = out_dir or _default_out(result)
     os.makedirs(out_dir, exist_ok=True)
     tex = _texture(texture if texture not in (None, 'none') else 'aia', cr)
+    alt = None
     if tex is None:
-        raise RuntimeError('No %s texture for CR %d (use texture="aia" or another rotation)' % (texture, cr))
+        alt = 'suvi' if texture == 'aia' else 'aia'
+        tex = _texture(alt, cr)
+    if tex is None:
+        raise RuntimeError('No %s or %s texture for CR %d (choose a rotation with one available)'
+                           % (texture, alt, cr))
     key = 'aia' if tex['kind'] == 'continuous' else 'suvi'
 
     fr = _mid_frame(tab, mask)
